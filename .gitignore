@@ -1,0 +1,23 @@
+# build artifacts
+build/
+managed_components/
+dependencies.lock
+sdkconfig.old
+*.uvoptx
+*.uvguix.*
+Objects/
+Listings/
+Debug/
+Release/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.vscode/
+.idea/
+# office lock / backups
+~$*
+*.backup-*.docx
+# os
+Thumbs.db
+Desktop.ini
