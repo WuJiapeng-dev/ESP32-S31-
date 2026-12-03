@@ -28,8 +28,9 @@
 ## Git 规范（强制）
 
 - **每完成一个阶段性部分立即本地 `git commit`**（信息含模块号，如 `feat(02): thermal USB Host 收帧`）。
-- **push 到远程属可选动作，禁止自动执行**；须用户当次明确同意后才可 `git push`。
-- 预定远程：`https://github.com/WuJiapeng-dev/ESP32-S31-`（末尾疑似缺字，push 前与用户确认完整仓库名）。
+- **下游子 Agent 获用户长期授权（2026-12-03）：自验证通过后可直接 `git push`，无需逐次确认**；主 Agent（对话侧）push 仍须当次授权。
+- 预定远程：`https://github.com/WuJiapeng-dev/ESP32-S31-`（末尾疑似缺字）；push 以登记 origin 为准，远程不存在/名缺字时报告不得乱推。
+- **输出锁定**：只允许在本仓库目录内创建/修改文件；桌面 `项目提示词\`、项目目录大纲、参考目录/仓库只读。
 - 忽略构建产物：`build/`、`managed_components/`、`*.uvoptx`、`*.uvguix.*`、`__pycache__/`、`node_modules/` 等（见 .gitignore）。
 
 ## 参考≠复制（硬约定）
