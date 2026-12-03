@@ -41,3 +41,10 @@
 - **本地一份**（编辑源）：桌面 `项目提示词\`（13 提示词+索引）、项目目录 `项目总起大纲.md/.docx`。
 - **GitHub 一份**（上传份）：本仓库 `docs/提示词/`、`docs/项目总起大纲.md`。
 - 后期修改**只原地更新这两份**并本地 commit；**不新增副本/版本文件**（禁止 v2、-copy、重复目录）。push 仍须用户当次明确授权。
+
+## 串口日志工具（接板自验证）
+
+- `00-shared/tools/serial/log-esp32.bat`：看 ESP32-S31 串口日志（USB CDC）；`log-stm32.bat`：看 STM32 串口日志（USB-TTL）。双击自动选 COM，或传参 `log-esp32.bat COM5`。
+- 底层 `serial_log.py`（pyserial）：时间戳 tee 到 `logs/<tag>-<时间>.log`，Ctrl+C 停止；`python serial_log.py --list` 列 COM。
+- 网站（03-web-verify）同样提供**双串口日志面板**（WebSerial 分别连两板），与 bat 互为终端/网页两种查看方式。
+- 下游接板后边写边自验证：每模块烧录→抓日志核对→跑验收条→过门禁才进下一模块。
