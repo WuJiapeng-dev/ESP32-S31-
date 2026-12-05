@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file display.c
  * @brief 模块 07 · 3.7 ILI9341 显示驱动实现（SPI1 + 5×7 字库 + 双画面源）
  *
@@ -15,6 +15,7 @@
  */
 #include "display.h"
 
+#include <stdio.h>   /* snprintf：此前缺失导致隐式声明（Keil 警告 #223-D） */
 #include <string.h>
 
 #include "stm32f10x.h"

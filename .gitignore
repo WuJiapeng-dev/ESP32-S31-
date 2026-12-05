@@ -35,3 +35,9 @@ _host_build/
 *.axf
 *.hex
 *.map
+
+# Keil build outputs (already covered partly above)
+Objects/
+DebugConfig/
+*.uvguix.*
+build_uv4.log
