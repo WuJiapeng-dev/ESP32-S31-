@@ -1,0 +1,52 @@
+# 接线表 WIRING（Final-2026-12-05）
+
+> 与《项目总起大纲》§17 同源；**改引脚必须同改§17与本表**。下游每模块交付须附本模块接线表并汇总更新本文件。
+
+## 1. ESP32-S31（慧勤智远 CB V1.1，N16R16V）
+
+### 1.1 P1 外露排针
+| P1 脚 | GPIO | 接向 | 备注 |
+| --- | --- | --- | --- |
+| 13 | IO38 | → F103 PA10 (USART1_RX) | UART1 TX，4.5Mbps 8N1 |
+| 5 | IO13 | ← F103 PA9 (USART1_TX) | UART1 RX，**装 10K 上拉到 3.3V** |
+| 3 | IO12 | 总负载监督/深睡指示 | 深睡前发 cmd 断负载 |
+| 1 / 2 / 4 / 7 / 14 / 12 | IO9 / IO8 / IO15 / IO19 / IO37 / IO39 | 备用 | 一期不接 |
+| 6 | IO18 | **空脚** | 芯片 NC，不可用 |
+| 8/9/10/11/15/16 | IO46/54/55/56/57/42 | 已被板载 DVP 占用 | P1 上不可再用 |
+| 17 / 20 | GND | 共地 | 与 F103/模块共地 |
+| 18 / 19 | 3.3V | 供 F103/屏 | ≥500mA |
+
+### 1.2 板载座（不占 P1）
+| 座 | 信号 → GPIO |
+| --- | --- |
+| DVP 18pin（OV2640） | SDA=IO0、SCL=IO1、D0–D7=IO46–53、PCLK=IO54、VSYNC=IO56、HSYNC=IO57、PWDN=IO42、RESET=IO60（与 LCD_RST 同网络）、LED_EN 悬空 |
+| TF 槽（32GB FAT32） | SDMMC 4-bit：D0=IO22、D1=IO23、D2=IO20、D3=IO21、CLK=IO24、CMD=IO25；CD 接地无检测 |
+| 音频 | ES8389 I2C=IO0/IO1（与 SCCB 共用总线）；I2S 板载固定；PA_CTRL=IO7 同使能 U4/U5；SPKL/SPKR 双座同发单声道，单喇叭插任一座 |
+| USB-A | MAG160Core（供电+数据） |
+| COM USB-C | 整机 5V（SYS_5V）单路供电 |
+
+## 2. STM32F103CBT6
+| 外设 | 引脚 | 备注 |
+| --- | --- | --- |
+| USART1 | PA9=TX→IO13、PA10=RX←IO38 | 4.5Mbps 8N1+DMA；>20cm 降 3Mbps |
+| ILI9341 SPI1 | PA5=SCK、PA7=SDI、PA1=CS、PA2=DC、PA0=RES、PA4=LED | SDO 不接；VCC=3.3V 禁 5V |
+| TB6612 | PA8=PWMA、PA11=PWMB、PB13=AIN1、PB14=AIN2、PB12=BIN1、PB15=BIN2、STBY=3.3V | VM=SYS_5V 经负载开关 |
+| 备用键 / 急停键 | PB0 / PB1 | 6×6 轻触对地+100nF，内部上拉 |
+| 继电器 IN | PB5 | 低电平吸合 |
+| 负载开关 EN | PB6 | 高=通 |
+| 到站传感器 | PB7 | 后期预留，一期不装 |
+| SWD | PA13=SWDIO、PA14=SWCLK | 下载调试 |
+
+## 3. 模块侧接线
+| 模块 | 接线 |
+| --- | --- |
+| 继电器模块（SRD-05VDC-SL-C 5V 光耦） | VCC=SYS_5V、GND 共地、IN=F103 PB5；触点 COM–NO 常开**串入被测电路板供电回路**；PB5=0 吸合、=1 断开（默认断） |
+| 负载开关（AO3401+2N7002） | P-MOS 源=SYS_5V、漏=TB6612 VM；栅极 10K 上拉到源极 + 2N7002 下拉（栅=PB6）；PB6 高=通、默认低=断；VM 侧 100µF 电解 |
+| 链路 | IO38→PA10、IO13←PA9、两板共地；IO13 10K 上拉；位 bang 退路同引脚（CLK/DATA/READY 另议） |
+| 喇叭 | 单只插 SPKL 或 SPKR 均可（双座同发 L=R 单声道） |
+| 麦克风 | 板载双 MEMS；未到货期 BOARD_MIC_PRESENT=0 + sim 注入 |
+
+## 4. 不可用 / 预留
+- IO16/IO17/IO18 芯片 NC（P1 第 6 脚空脚）。
+- S31 备用：IO9/IO8/IO15/IO19/IO37/IO39；F103 后期：PB7。
+- 一期不做电池/额外供电/功率预算设计。
