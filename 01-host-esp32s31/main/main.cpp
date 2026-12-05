@@ -148,7 +148,7 @@ bool HalRelaySet(uint8_t closed) {
         return false;
     }
     /* 硬件动作交给 F103：cmd10 语义即"继电器切换请求"（§11.1） */
-    (void)uart::Link().SendCommand(LINK_CMD_KEY_SHORT, 0, 0, 200U);
+    (void)Link().SendCommand(LINK_CMD_KEY_SHORT, 0, 0, 200U);
     ESP_LOGI(kTag, "relay intent -> %s", closed ? "CLOSE" : "OPEN");
     return true;
 }
@@ -162,8 +162,8 @@ bool HalMotorPowerSet(uint8_t on) {
         return false;
     }
     /* 切负载开关前先停运动（契约内 cmd8 STOP） */
-    if (!on) {
-        (void)uart::Link().SendCommand(LINK_CMD_STOP, 0, 0, 200U);
+    if (on == 0U) {
+        (void)Link().SendCommand(LINK_CMD_STOP, 0, 0, 200U);
     }
     ESP_LOGI(kTag, "motor power intent -> %s", on ? "ON" : "OFF");
     return true;
@@ -174,7 +174,7 @@ bool HalSendCmd(uint8_t cmd, int16_t arg) {
     if (!LINK_CMD_IS_VALID(cmd)) {
         return false;
     }
-    return uart::Link().SendCommand(cmd, arg, 0, 200U) == ESP_OK;
+    return Link().SendCommand(cmd, arg, 0, 200U) == ESP_OK;
 }
 
 bool HalSpeak(const char *text) {
@@ -207,7 +207,7 @@ void HalSnapshotAlarm(uint8_t phase) {
 }
 
 bool HalNvsSetLocked(uint8_t locked) {
-    ESP_LOGW(kTag, "NVS lock=%u (掉电保持，配置复位不清)", (unsigned)locked);
+    ESP_LOGW(kTag, "NVS lock=%u (persists across reset, config-reset does NOT clear)", (unsigned)locked);
     return true;
 }
 
@@ -221,7 +221,7 @@ bool HalNvsGetLocked(uint8_t *locked) {
 
 bool HalF103Reinit(void) {
     ESP_LOGW(kTag, "request F103 re-init (cmd3 RESET_ACK)");
-    return uart::Link().SendCommand(LINK_CMD_RESET_ACK, 0, 0, 200U) == ESP_OK;
+    return Link().SendCommand(LINK_CMD_RESET_ACK, 0, 0, 200U) == ESP_OK;
 }
 
 void InstallHal() {
@@ -288,19 +288,14 @@ void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
 }  // namespace
 
 /* ===================================================================== */
-/* 任务 1：链路（prio 5）                                                 */
+/* 说明：链路任务与热像任务均由各自模块内部创建                          */
+/*   - uart_link.cpp：Start() 内部建 rx_task_ / tx_task_（RunRx/RunTx 为 private）*/
+/*   - thermal_camera.cpp：内部建 usb_lib_task_ / event_task_ / calc_task_  */
+/* 因此本文件只需建 audio 与 app 两个任务。                              */
 /* ===================================================================== */
-static void LinkTask(void *) {
-    uart::GpioLink &link = uart::Link();
-    for (;;) {
-        link.RunRx();
-        link.RunTx();
-        vTaskDelay(pdMS_TO_TICKS(2));
-    }
-}
 
 /* ===================================================================== */
-/* 任务 2：语音（prio 4）                                                 */
+/* 任务 1：语音（prio 4）                                                 */
 /* ===================================================================== */
 static void AudioTask(void *) {
     for (;;) {
@@ -316,9 +311,22 @@ static void AppTask(void *) {
     thermal::ThermalCamera &cam = thermal::Camera();
     uint32_t last_judge_ms = 0;
     uint32_t last_status_tx = 0;
+    link_state_t prev_state = g_ctx.state;
 
     for (;;) {
         const uint32_t now = NowMs();
+
+        /*
+         * 复位后清判定闩锁（集成实测补充）：
+         * 判定器在 CUT 后闩锁，必须由复位流程显式解锁，否则温度仍高时
+         * 复位后将永远不再判定（漏保护）。这里以"状态离开 CUTOFF"为复位信号。
+         */
+        if (prev_state == LINK_STATE_CUTOFF && g_ctx.state != LINK_STATE_CUTOFF) {
+            judge_ack_cut(&g_judge);
+            ESP_LOGW(kTag, "reset detected -> judge latch cleared (%s)",
+                     app_state_name(g_ctx.state));
+        }
+        prev_state = g_ctx.state;
 
         /* ---- 1) 热像 → 热点 → 判定（≈15 Hz，与帧率对齐） ---- */
         if ((now - last_judge_ms) >= 66U) {
@@ -334,7 +342,7 @@ static void AppTask(void *) {
 
                 /* 推帧给 F103 屏显（80×60 RGB565 = 9600 B） */
                 if (g_palette != nullptr && cam.RenderPalette80x60(g_palette)) {
-                    (void)uart::Link().SendThermalFrame(g_palette);
+                    (void)Link().SendThermalFrame(g_palette);
                 }
             } else if (judge_link_fault(g_last_frame_ms, now, 2000U)) {
                 /* 无新帧超 2 s（§6）：与超温同路径 → CUTOFF */
@@ -355,7 +363,6 @@ static void AppTask(void *) {
                 evt_voice_cmd_t v;
                 memset(&v, 0, sizeof(v));
                 v.cmdword_id = cid;
-                v.ts_ms = now;
                 app_on_voice_cmd(&g_ctx, &v, now);
             }
         }
@@ -382,7 +389,7 @@ static void AppTask(void *) {
         /* ---- 5) 状态帧上报 F103（1 Hz，§11.1 0x02，8 B） ---- */
         if ((now - last_status_tx) >= 1000U) {
             last_status_tx = now;
-            (void)uart::Link().SendStatus(static_cast<uint8_t>(g_ctx.state),
+            (void)Link().SendStatus(static_cast<uint8_t>(g_ctx.state),
                                           g_last_t_max, g_ctx.station,
                                           g_ctx.relay_closed, g_ctx.motor_pwr_on);
         }
@@ -396,7 +403,7 @@ static void AppTask(void *) {
 /* ===================================================================== */
 extern "C" void app_main(void) {
     ESP_LOGI(kTag, "================================================");
-    ESP_LOGI(kTag, " 电路板过热保护器 · ESP32-S31 整机固件");
+    ESP_LOGI(kTag, " Thermal Guard · ESP32-S31 FULL FIRMWARE (integrated)");
     ESP_LOGI(kTag, "================================================");
 
     /* 1) PSRAM 伪彩缓冲 9600 B */
@@ -419,7 +426,7 @@ extern "C" void app_main(void) {
         uint8_t degraded = 0U;
         if (element_map_load(&g_map, &degraded)) {
             ESP_LOGI(kTag, "element map loaded: %u items, degraded=%u",
-                     (unsigned)g_map.item_count, (unsigned)degraded);
+                     (unsigned)g_map.count, (unsigned)degraded);
         } else {
             ESP_LOGW(kTag, "element map not found -> region-only alarm mode");
         }
@@ -434,10 +441,10 @@ extern "C" void app_main(void) {
     recog_init(&g_recog);
 
     /* 6) 链路（USART1 IO38/IO13 ↔ F103 PA10/PA9） */
-    esp_err_t err = uart::Link().Initialize();
+    esp_err_t err = Link().Initialize();
     ESP_LOGI(kTag, "uart link init -> %s", esp_err_to_name(err));
     if (err == ESP_OK) {
-        (void)uart::Link().Start();
+        (void)Link().Start();
     }
 
     /* 7) 热像（USB Host MAG160；模块内部自带 usb/event/calc 任务） */
@@ -453,10 +460,9 @@ extern "C" void app_main(void) {
         ESP_LOGI(kTag, "audio service started");
     }
 
-    /* 9) 启动任务：link 5 > audio 4 > app 3 */
-    xTaskCreate(LinkTask,  "link",  6144, nullptr, 5, nullptr);
+    /* 9) 启动任务：audio 4 > app 3（thermal/link 任务由各自模块内部创建） */
     xTaskCreate(AudioTask, "audio", 6144, nullptr, 4, nullptr);
     xTaskCreate(AppTask,   "app",   8192, nullptr, 3, nullptr);
 
-    ESP_LOGI(kTag, "all tasks started —— protection chain ACTIVE");
+    ESP_LOGI(kTag, "all tasks started -- protection chain ACTIVE");
 }

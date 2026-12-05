@@ -28,6 +28,7 @@ idf_component_register(
         "${MAIN_DIR}/app"
         "${MAIN_DIR}/boards/cb_v1_1"
     REQUIRES
+        usb
         esp_driver_uart
         esp_driver_gpio
         esp_driver_i2s

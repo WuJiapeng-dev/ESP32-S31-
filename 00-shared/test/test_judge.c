@@ -338,6 +338,60 @@ static void test_event_mapping(void)
     CHECK(judge_result_to_event(JUDGE_NONE) == EVT_NONE, "NONE -> EVT_NONE");
 }
 
+/* ===================================================================== */
+/* 11. 脱扣闩锁（集成实测新增）：CUT 后不再重复判定，复位后恢复            */
+/* ===================================================================== */
+static void test_cut_latch(void)
+{
+    judge_state_t st;
+    hotspot_t hs;
+    judge_result_t r;
+    int i;
+
+    printf("11. 脱扣闩锁：CUT 后返回 NONE，直到 judge_ack_cut 复位\n");
+    judge_init(&st);
+    memset(&hs, 0, sizeof(hs));
+    hs.t_max = 95.0f;
+    hs.x = 80; hs.y = 60;
+
+    /* 连续 2 帧 ≥90 → CUT */
+    r = judge_feed(&st, &hs, 0);
+    CHECK(r != JUDGE_CUT, "frame 1 not yet CUT");
+    r = judge_feed(&st, &hs, 100);
+    CHECK(r == JUDGE_CUT, "frame 2 -> CUT");
+    CHECK(st.cut_latched == 1U, "latch set after CUT");
+
+    /* 闩锁后持续高温：必须返回 NONE，不能反复 CUT（报警风暴修复） */
+    {
+        int cut_count = 0;
+        for (i = 0; i < 100; ++i) {
+            r = judge_feed(&st, &hs, (uint32_t)(200 + i * 66));
+            if (r == JUDGE_CUT) {
+                ++cut_count;
+            }
+        }
+        printf("   after latch: 100 frames -> CUT count=%d (expect 0)\n", cut_count);
+        CHECK(cut_count == 0, "no repeated CUT while latched");
+    }
+
+    /* 复位清闩锁 → 可再次判定 */
+    judge_ack_cut(&st);
+    CHECK(st.cut_latched == 0U, "latch cleared by judge_ack_cut");
+    CHECK(st.cut_streak == 0U, "streak cleared by judge_ack_cut");
+    r = judge_feed(&st, &hs, 8000);
+    CHECK(r != JUDGE_CUT, "after reset, first frame not immediately CUT");
+    r = judge_feed(&st, &hs, 8100);
+    CHECK(r == JUDGE_CUT, "after reset, can CUT again (protection not lost)");
+
+    /* 温度降下来后复位，不应立即 CUT */
+    judge_init(&st);
+    hs.t_max = 30.0f;
+    for (i = 0; i < 10; ++i) {
+        r = judge_feed(&st, &hs, (uint32_t)(i * 100));
+        CHECK(r == JUDGE_NONE, "cool temperature never CUTs");
+    }
+    CHECK(st.cut_latched == 0U, "no latch at normal temperature");
+}
 #ifndef JUDGE_SELFTEST_NO_MAIN
 int main(void)
 {
@@ -352,6 +406,7 @@ int main(void)
     test_refuse_arm();
     test_threshold_config();
     test_event_mapping();
+    test_cut_latch();
     printf("=== 通过 %d / 失败 %d ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
@@ -369,6 +424,7 @@ int run_judge_selftest(void)
     test_refuse_arm();
     test_threshold_config();
     test_event_mapping();
+    test_cut_latch();
     printf("=== 通过 %d / 失败 %d ===\n", g_pass, g_fail);
     return g_fail;
 }

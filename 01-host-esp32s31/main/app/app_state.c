@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file app_state.c
  * @brief 模块 06 · 3.6 主状态机实现（§11.2 全分支表 + §11.8 事件分发）
  *
@@ -437,6 +437,23 @@ void app_on_cutoff(app_ctx_t *ctx, const evt_cutoff_t *c, uint32_t now_ms)
 {
     (void)c;
     if (!ctx) {
+        return;
+    }
+    /*
+     * 幂等保护（集成实测发现）：热像持续 ≥90 ℃ 时判定每帧返回 CUT，
+     * 若不加此判断，会每 ~66 ms 重复"断电+写 NVS+存快照"，形成报警风暴。
+     * 已在 CUTOFF 且已锁定 → 只保证执行端处于安全态，不重复动作。
+     * 注意：仍要重申 relay/motor 断电，防止外部误置（防御性），但不做 NVS 写与快照。
+     */
+    if (ctx->state == LINK_STATE_CUTOFF && ctx->locked != 0U) {
+        if (ctx->relay_closed != 0U) {
+            ctx->relay_closed = 0U;
+            (void)do_relay(0U);
+        }
+        if (ctx->motor_pwr_on != 0U) {
+            ctx->motor_pwr_on = 0U;
+            (void)do_motor_power(0U);
+        }
         return;
     }
     ctx->locked = 1U;

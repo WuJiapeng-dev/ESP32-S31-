@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file board_pins.h
  * @brief 板级引脚集中配置 —— 慧勤智远 ESP32-S31 CB V1.1（N16R16V）
  *
@@ -111,6 +111,13 @@
 #define BOARD_AUDIO_PA_CTRL_GPIO  7    /* 双功放 U4/U5 共用使能，同发单声道 */
 #define BOARD_AUDIO_SAMPLE_RATE   16000
 #define BOARD_AUDIO_SPEAKER_L_R_SAME 1  /* L=R=同一路单声道（§3.4） */
+/* 麦克风是否已在位（板载双 MEMS）。
+ * 0 = 未到货：语音识别走 audio_sim_inject() / 串口 sim <cmdId> 注入；
+ * 1 = 已到货：启用 ESP-SR MultiNet 真麦识别。
+ * 一期交付时麦克风尚未到货，故默认 0；接板后置 1 并重新编译。 */
+#ifndef BOARD_MIC_PRESENT
+#define BOARD_MIC_PRESENT         0
+#endif
 
 /* ===================================================================== */
 /* 5. F103 侧引脚（同样以 §17 落值；写在共享头便于两端对照）              */

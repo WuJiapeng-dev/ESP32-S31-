@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file judge.c
  * @brief 模块 03 · 3.3 异常判定实现（双阈值 + 坐标匹配 + 链路故障）
  *
@@ -40,6 +40,23 @@ void judge_init(judge_state_t *st)
     }
     memset(st, 0, sizeof(*st));
     judge_default_config(&st->cfg);
+}
+
+void judge_ack_cut(judge_state_t *st)
+{
+    if (!st) {
+        return;
+    }
+    /* 复位流程：清闩锁 + 清计时，避免复位后立即再次脱扣 */
+    st->cut_latched = 0U;
+    st->cut_streak = 0U;
+    st->cut_hist[0] = 0U;
+    st->cut_hist[1] = 0U;
+    st->cut_hist[2] = 0U;
+    st->cut_hist_idx = 0U;
+    st->warn_active = 0U;
+    st->warn_start_ms = 0U;
+    st->spike_count = 0U;
 }
 
 void judge_set_config(judge_state_t *st, const judge_config_t *cfg)
@@ -200,6 +217,17 @@ judge_result_t judge_feed(judge_state_t *st, const hotspot_t *hotspot, uint32_t 
     if (!st || !hotspot) {
         return JUDGE_NONE;
     }
+
+    /*
+     * 脱扣闩锁（集成实测新增）：一旦判定 CUT，在复位前不再重复判定。
+     * 真机现象：热像稳定 120 ℃ 时，判定每 66 ms 返回一次 CUT，
+     * 导致下层每帧重复断电/写 NVS/存快照/播报（报警风暴）。
+     * 闩锁后返回 JUDGE_NONE，由 app 层保持 CUTOFF 状态即可。
+     */
+    if (st->cut_latched != 0U) {
+        return JUDGE_NONE;
+    }
+
     ++st->frames;
 
     /* =================================================================
@@ -224,11 +252,13 @@ judge_result_t judge_feed(judge_state_t *st, const hotspot_t *hotspot, uint32_t 
 
     /* 连续 cut_consecutive 帧 → 立即 CUT（跳过持续时间窗口，§3.3） */
     if (st->cut_streak >= st->cfg.cut_consecutive) {
+        st->cut_latched = 1U;   /* 闩锁：复位前不再重复判定 */
         return JUDGE_CUT;
     }
     /* "3 帧中 2 帧" 变体（§3.3） */
     hist_sum = (uint8_t)(st->cut_hist[0] + st->cut_hist[1] + st->cut_hist[2]);
     if (hist_sum >= 2U && st->frames >= 3U) {
+        st->cut_latched = 1U;   /* 闩锁 */
         return JUDGE_CUT;
     }
 

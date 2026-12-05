@@ -79,6 +79,14 @@ typedef struct {
     uint8_t  cut_hist[3];       /* 最近 3 帧是否 ≥thr_cut（用于"3 帧中 2 帧"） */
     uint8_t  cut_hist_idx;
     uint8_t  spike_count;       /* 单帧尖峰日志计数（调试/日志用） */
+    /*
+     * 脱扣闩锁（集成实测新增，真机复现后添加）：
+     * 触发 CUT 后置 1，此后 judge_feed 一律返回 JUDGE_NONE，直到 judge_init()
+     * 或 judge_ack_cut()（复位流程）清除。
+     * 理由：热像持续 ≥90 ℃ 时判定条件每帧都成立；若无闩锁，会每 ~66 ms
+     * 重复触发"断电+NVS 写+快照+播报"，真机表现为报警风暴。
+     */
+    uint8_t  cut_latched;       /* 1=已脱扣闩锁，等待复位 */
     uint32_t frames;            /* 累计处理帧数 */
 } judge_state_t;
 
@@ -126,7 +134,6 @@ bool judge_match_hotspot(const element_map_t *map, const judge_affine_t *affine,
 
 /** @brief 初始化判定状态（清零 + 载入默认参数） */
 void judge_init(judge_state_t *st);
-
 /** @brief 设置阈值（NVS 载入后调用） */
 void judge_set_config(judge_state_t *st, const judge_config_t *cfg);
 
@@ -145,6 +152,15 @@ void judge_set_config(judge_state_t *st, const judge_config_t *cfg);
  *   - t_max < thr_warn：清零计时与连续计数
  */
 judge_result_t judge_feed(judge_state_t *st, const hotspot_t *hotspot, uint32_t now_ms);
+
+/**
+ * @brief 清除脱扣闩锁（复位流程调用）
+ *
+ * 触发 CUT 后 judge_feed 会闩锁并持续返回 JUDGE_NONE；只有复位（长按键 /
+ * 远程 reset / cmd3）才应调用本函数清除闩锁，恢复正常判定。
+ * 清闩锁同时清零连续计数与计时，避免复位后立即再次脱扣。
+ */
+void judge_ack_cut(judge_state_t *st);
 
 /**
  * @brief 测温链路故障判定（§11.2：无帧 >2 s / USB 掉线 → 与超温同路径）
