@@ -1,4 +1,4 @@
-# 接线表 WIRING（Final-2026-12-05）
+﻿# 接线表 WIRING（Final-2026-12-05）
 
 > 与《项目总起大纲》§17 同源；**改引脚必须同改§17与本表**。下游每模块交付须附本模块接线表并汇总更新本文件。
 
@@ -129,3 +129,17 @@
 
 - **本模块未改动 §17 落值（无偏差）**；实测日志：`audio ready: 16k/16bit/stereo L=R, PA_CTRL=IO7, mic_present=0`、`i2s bytes written=28672`。
 - 交付说明：`01-host-esp32s31/main/audio/README_04.md`。
+### 5.6 模块 01 · 3.1 OV2640 识别（板载 DVP 18pin 座，不占 P1，Final-2026-12-05）
+
+| 信号 | S31 引脚 | 备注 |
+| --- | --- | --- |
+| SCCB SDA / SCL | **IO0 / IO1** | 与 ES8389 I2C **共用总线**（地址不同不冲突） |
+| D0–D7 | **IO46–IO53** | 8 位并口数据 |
+| PCLK | **IO54** | 像素时钟 |
+| VSYNC / HSYNC | **IO56 / IO57** | 场/行同步 |
+| PWDN | **IO42** | 掉电控制 |
+| RESET | **IO60** | 与 LCD_RST 同网络 |
+| LED_EN | 悬空 | R45 NC |
+
+- **本模块未改动 §17 落值（无偏差）**；交付为地图契约 / 原子存储 / 识别流程层（纯逻辑 + HAL 抽象）。
+- 交付说明：`01-host-esp32s31/main/recog/README_01.md`。

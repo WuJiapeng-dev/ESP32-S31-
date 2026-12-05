@@ -1,5 +1,5 @@
 ﻿param(
-    [string[]]$Tests = @("test_link_proto", "test_thermal_optics", "test_judge", "test_power_manager", "test_audio")
+    [string[]]$Tests = @("test_link_proto", "test_thermal_optics", "test_judge", "test_power_manager", "test_audio", "test_element_map")
 )
 # Host unit tests: compile 00-shared tests with native x86_64 clang (LLVM-MinGW) and run them.
 # Usage: run_host_tests.ps1
@@ -21,6 +21,7 @@ $inc = @(
     "-I$repo\01-host-esp32s31\main\judge",
     "-I$repo\01-host-esp32s31\main\protect",
     "-I$repo\01-host-esp32s31\main\audio",
+    "-I$repo\01-host-esp32s31\main\recog",
     "-I$repo\01-host-esp32s31\main\boards\cb_v1_1"
 )
 $outDir = Join-Path $repo "_host_build"
@@ -43,6 +44,9 @@ foreach ($t in $Tests) {
     if ($t -eq "test_power_manager") { $srcs += "$repo\01-host-esp32s31\main\protect\power_manager.c" }
     if ($t -eq "test_audio") {
         $srcs += "$repo\01-host-esp32s31\main\audio\audio_cmdword.c"
+    }
+    if ($t -eq "test_element_map") {
+        $srcs += "$repo\01-host-esp32s31\main\recog\element_map.c"
     }
 
     Write-Host "[clang] $t"
