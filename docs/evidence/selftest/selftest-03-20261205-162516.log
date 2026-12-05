@@ -1,0 +1,1518 @@
+I (717) esp_psram: SPI SRAM memory test OK
+I (725) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (726) cpu_start: Pro cpu start user code
+I (726) cpu_start: cpu freq: 320000000 Hz
+I (728) app_init: Application information:
+I (731) app_init: Project name:     s31_judge_selftest
+I (736) app_init: App version:      1
+I (740) app_init: Compile time:     Dec  5 2026 16:22:56
+I (745) app_init: ELF file SHA256:  065f2c9aa...
+I (749) app_init: ESP-IDF:          v6.1.0
+I (753) efuse_init: Min chip rev:     v0.0
+I (757) efuse_init: Max chip rev:     v0.99 
+I (761) efuse_init: Chip rev:         v0.0
+I (765) heap_init: Initializing. RAM available for dynamic allocation:
+I (771) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (776) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (781) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (787) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (794) spi_flash: detected chip: generic
+I (797) spi_flash: flash io: qio
+I (800) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (806) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (813) oct_psram: psram CS IO is dedicated
+I (817) coexist: coex firmware version: a830d28
+I (821) coexist: coexist rom version cdcf52b
+I (825) main_task: Started on CPU0
+I (835) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (835) main_task: Calling app_main()
+I (835) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (353) esp_psram: Found 16MB PSRAM device
+I (354) esp_psram: Speed: 200MHz
+I (354) oct_psram: psram CS IO is dedicated
+I (355) cpu_start: Multicore app
+I (718) esp_psram: SPI SRAM memory test OK
+I (727) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (727) cpu_start: Pro cpu start user code
+I (727) cpu_start: cpu freq: 320000000 Hz
+I (729) app_init: Application information:
+I (733) app_init: Project name:     s31_judge_selftest
+I (738) app_init: App version:      1
+I (741) app_init: Compile time:     Dec  5 2026 16:22:56
+I (746) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (754) efuse_init: Min chip rev:     v0.0
+I (758) efuse_init: Max chip rev:     v0.99 
+I (762) efuse_init: Chip rev:         v0.0
+I (766) heap_init: Initializing. RAM available for dynamic allocation:
+I (772) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (777) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (783) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (788) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (795) spi_flash: detected chip: generic
+I (798) spi_flash: flash io: qio
+I (802) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (808) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (814) oct_psram: psram CS IO is dedicated
+I (818) coexist: coex firmware version: a830d28
+I (822) coexist: coexist rom version cdcf52b
+I (827) main_task: Started on CPU0
+I (837) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (837) main_task: Calling app_main()
+I (837) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (355) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (356) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (803) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (809) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (828) main_task: Started on CPU0
+I (838) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (838) main_task: Calling app_main()
+I (838) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (355) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (356) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (752) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (803) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (809) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (828) main_task: Started on CPU0
+I (838) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (838) main_task: Calling app_main()
+I (838) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (355) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (356) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (752) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (803) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (809) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (828) main_task: Started on CPU0
+I (838) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (838) main_task: Calling app_main()
+I (838) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (353) esp_psram: Found 16MB PSRAM device
+I (354) esp_psram: Speed: 200MHz
+I (354) oct_psram: psram CS IO is dedicated
+I (355) cpu_start: Multicore app
+I (718) esp_psram: SPI SRAM memory test OK
+I (727) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (727) cpu_start: Pro cpu start user code
+I (727) cpu_start: cpu freq: 320000000 Hz
+I (729) app_init: Application information:
+I (733) app_init: Project name:     s31_judge_selftest
+I (738) app_init: App version:      1
+I (741) app_init: Compile time:     Dec  5 2026 16:22:56
+I (746) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (754) efuse_init: Min chip rev:     v0.0
+I (758) efuse_init: Max chip rev:     v0.99 
+I (762) efuse_init: Chip rev:         v0.0
+I (766) heap_init: Initializing. RAM available for dynamic allocation:
+I (772) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (777) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (783) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (788) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (795) spi_flash: detected chip: generic
+I (798) spi_flash: flash io: qio
+I (802) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (808) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (814) oct_psram: psram CS IO is dedicated
+I (818) coexist: coex firmware version: a830d28
+I (822) coexist: coexist rom version cdcf52b
+I (827) main_task: Started on CPU0
+I (837) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (837) main_task: Calling app_main()
+I (837) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (355) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (356) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (752) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (803) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (809) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (828) main_task: Started on CPU0
+I (838) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (838) main_task: Calling app_main()
+I (838) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (354) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (355) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (802) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (808) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (827) main_task: Started on CPU0
+I (837) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (837) main_task: Calling app_main()
+I (837) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (353) esp_psram: Found 16MB PSRAM device
+I (354) esp_psram: Speed: 200MHz
+I (354) oct_psram: psram CS IO is dedicated
+I (355) cpu_start: Multicore app
+I (718) esp_psram: SPI SRAM memory test OK
+I (727) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (727) cpu_start: Pro cpu start user code
+I (727) cpu_start: cpu freq: 320000000 Hz
+I (729) app_init: Application information:
+I (733) app_init: Project name:     s31_judge_selftest
+I (738) app_init: App version:      1
+I (741) app_init: Compile time:     Dec  5 2026 16:22:56
+I (746) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (754) efuse_init: Min chip rev:     v0.0
+I (758) efuse_init: Max chip rev:     v0.99 
+I (762) efuse_init: Chip rev:         v0.0
+I (766) heap_init: Initializing. RAM available for dynamic allocation:
+I (772) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (777) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (783) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (788) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (795) spi_flash: detected chip: generic
+I (798) spi_flash: flash io: qio
+I (802) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (808) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (814) oct_psram: psram CS IO is dedicated
+I (818) coexist: coex firmware version: a830d28
+I (822) coexist: coexist rom version cdcf52b
+I (827) main_task: Started on CPU0
+I (837) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (837) main_task: Calling app_main()
+I (837) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (355) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (356) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (803) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (809) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (828) main_task: Started on CPU0
+I (838) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (838) main_task: Calling app_main()
+I (838) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (354) esp_psram: Found 16MB PSRAM device
+I (355) esp_psram: Speed: 200MHz
+I (355) oct_psram: psram CS IO is dedicated
+I (356) cpu_start: Multicore app
+I (719) esp_psram: SPI SRAM memory test OK
+I (728) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (728) cpu_start: Pro cpu start user code
+I (728) cpu_start: cpu freq: 320000000 Hz
+I (730) app_init: Application information:
+I (734) app_init: Project name:     s31_judge_selftest
+I (739) app_init: App version:      1
+I (742) app_init: Compile time:     Dec  5 2026 16:22:56
+I (747) app_init: ELF file SHA256:  065f2c9aa...
+I (751) app_init: ESP-IDF:          v6.1.0
+I (755) efuse_init: Min chip rev:     v0.0
+I (759) efuse_init: Max chip rev:     v0.99 
+I (763) efuse_init: Chip rev:         v0.0
+I (767) heap_init: Initializing. RAM available for dynamic allocation:
+I (773) heap_init: At 2F0124A0 len 00068B10 (418 KiB): RAM
+I (778) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (784) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (789) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (796) spi_flash: detected chip: generic
+I (799) spi_flash: flash io: qio
+I (803) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (809) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (815) oct_psram: psram CS IO is dedicated
+I (819) coexist: coex firmware version: a830d28
+I (823) coexist: coexist rom version cdcf52b
+I (828) main_task: Started on CPU0
+I (838) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (838) main_task: Calling app_main()
+I (838) SELFTEST03: === ?????? 03 ??????????????????????????????????????????===
+1. ???70 ??? ?????? ???3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ??? ??????????????? / ?????????
+3. ???90 ??? ?????? 2 ??? -> CUT????????? 3 s ?????????
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 ?????? 2 ??? ???90 ??? -> CUT
+   r= 1 0 3
+5. ?????? ???90 ??? ???????????????????????????
+   spike=1 next=0 spike_count=1
+Guru Meditation Error: Core  0 panic'ed (Stack protection fault). 
+Detected in task "main" at 0x4000cfea
+Stack pointer: 0x2f0119a0
+Stack bounds: 0x2f015100 - 0x2f0172f0
+Core  0 register dump:
+MEPC    : 0x4000cff2  RA      : 0x4000d938  SP      : 0x2f0119a0  GP      : 0x2f00de88  
+TP      : 0x2f0172c0  T0      : 0xffffa760  T1      : 0x00000000  T2      : 0x00000000  
+S0/FP   : 0x40022000  S1      : 0x00003000  A0      : 0x00000020  A1      : 0x00000000  
+A2      : 0x00000001  A3      : 0x00000000  A4      : 0x2f012000  A5      : 0x000028a0  
+A6      : 0x4000b6b6  A7      : 0x00000000  S2      : 0x00000000  S3      : 0x00000000  
+S4      : 0x00000000  S5      : 0x00000000  S6      : 0x00000000  S7      : 0x00000000  
+S8      : 0x00000000  S9      : 0x00000000  S10     : 0x00000000  S11     : 0x00000000  
+T3      : 0x00000000  T4      : 0x00000000  T5      : 0x00000000  T6      : 0x00000000  
+MSTATUS : 0x80017881  MTVEC   : 0x2f000003  MCAUSE  : 0x0000001b  MTVAL   : 0x00000000  
+MHARTID : 0x00000000  
+Stack memory:
+2f0119a0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119c0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f0119e0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a00: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011a80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011aa0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ac0: 0x00000000 0x00000000 0x00000000 0x00000001 0x2f011b48 0x00000002 0x00000001 0x2f00a32e
+2f011ae0: 0x00000000 0x00000002 0x00000001 0x2f00905e 0x00000000 0x00000000 0x00000001 0x2f009090
+2f011b00: 0x2f0123a8 0x00000000 0x00000000 0x00000000 0x00001881 0xb8000012 0x00000004 0x2f009f04
+2f011b20: 0x2f009606 0x00000000 0x00000000 0x2f0095fa 0x2f017304 0x00000000 0x00000000 0x00000000
+2f011b40: 0x00000000 0x00000000 0x20399000 0x2f00774a 0x2f007756 0x00000000 0x2f011b54 0x00000000
+2f011b60: 0x00000000 0x00000000 0x2f011b6c 0xffffffff 0x2f011b6c 0x2f011b6c 0x00000000 0x2f011b80
+2f011b80: 0xffffffff 0x2f011b80 0x2f011b80 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000
+2f011ba0: 0xb33fffff 0x00000000 0x00000000 0x2f011ba8 0x00000000 0x00000000 0x00000000 0x2f011bc0
+2f011bc0: 0xffffffff 0x2f011bc0 0x2f011bc0 0x00000000 0x2f011bd4 0xffffffff 0x2f011bd4 0x2f011bd4
+2f011be0: 0x00000001 0x00000001 0x00000000 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000
+2f011c00: 0x2f011bfc 0x00000000 0x00000000 0x00000000 0x2f011c14 0xffffffff 0x2f011c14 0x2f011c14
+2f011c20: 0x00000000 0x2f011c28 0xffffffff 0x2f011c28 0x2f011c28 0x00000001 0x00000001 0x00000000
+2f011c40: 0x00000001 0x00000000 0xb33fffff 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011c80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011ca0: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011cc0: 0x00000000 0x00000000 0x00000000 0x00000000 0x73202020 0x656b6970 0x6e20313d 0x3d747865
+2f011ce0: 0x70732030 0x5f656b69 0x6e756f63 0x0a313d74 0xe5a597e6 0xb8e497bf 0xb184e88d 0x0aa389e6
+2f011d00: 0xa38fe597 0x0a89bcef 0xbcef8ba7 0x9f9ce788 0xe8ba9ce6 0xa1e890bf 0x89bcef8c 0x0a3d3d3d
+2f011d20: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d40: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d60: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+2f011d80: 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000
+ELF file SHA256: 065f2c9aa
+Rebooting...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x79 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f005014
+Core1 Saved PC:0x40002658
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x17e4
+load:0x2f06a2b0,len:0xde0
+load:0x2f06cfb0,len:0x3460
+entry 0x2f06a2ba
+I (32) boot: ESP-IDF v6.1.0 2nd stage bootloader
+I (32) boot: compile time Dec  5 2026 16:24:14
+I (32) boot: Multicore bootloader
+I (34) boot: chip revision: v0.0
+I (35) boot: efuse block revision: v0.1
+I (39) qio_mode: Enabling default flash chip QIO
+I (43) boot.esp32s31: SPI Speed      : 80MHz
+I (47) boot.esp32s31: SPI Mode       : QIO
+I (51) boot.esp32s31: SPI Flash Size : 16MB
+I (55) boot: Enabling RNG early entropy source...
+I (59) boot: Partition Table:
+I (62) boot: ## Label            Usage          Type ST Offset   Length
+I (68) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (75) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (81) boot:  2 factory          factory app      00 00 00010000 00100000
+I (89) boot: End of partition table
+I (91) esp_image: segment 0: paddr=00010020 vaddr=40020020 size=0aa60h ( 43616) map
+I (105) esp_image: segment 1: paddr=0001aa88 vaddr=2f000000 size=05590h ( 21904) load
+I (111) esp_image: segment 2: paddr=00020020 vaddr=40000020 size=17fd4h ( 98260) map
+I (127) esp_image: segment 3: paddr=00037ffc vaddr=2f005590 size=08080h ( 32896) load
+I (134) esp_image: segment 4: paddr=00040084 vaddr=2f00d680 size=03438h ( 13368) load
+I (141) boot: Loaded app from partition at offset 0x10000
+I (141) boot: Disabling RNG early entropy source...
+I (153) oct_psram: vendor id    : 0x0d (AP)
+I (154) oct_psram: Latency      : 0x01 (Fixed)
+I (154) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (154) oct_psram: dev id       : 0x03 (generation 4)
+I (159) oct_psram: density      : 0x05 (128 Mbit)
+I (164) oct_psram: good-die     : 0x06 (Pass)
+I (168) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (172) oct_psram: BurstType    : 0x00 ( Wrap)
+I (177) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (181) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (185) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (190) oct_psram: DriveStrength: 0x00 (1/1)
+I (194) MSPI Timing: Enter psram timing tuning
+I (353) esp_psram: Found 16MB PSRAM device
+I (354) esp_psram: Speed: 200MHz
+I (354) oct_psram: psram CS IO is dedicated
+I (355) cpu_start: Multicore app
