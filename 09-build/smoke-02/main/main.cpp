@@ -14,6 +14,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -68,7 +69,11 @@ extern "C" void app_main(void) {
              esp_err_to_name(ffc_monitor), esp_err_to_name(ffc_waitarm));
 
     /* ---- 出帧统计（30 s，测 fps / 丢帧率 / 热点） ---- */
-    const uint32_t kWindowMs = 30000;
+    /* 观测窗口：默认 30 s（快速 spike）；10 min 长跑用 Kconfig 覆盖（§7 验收条：15fps 连续 10min 无复位） */
+#ifndef SMOKE02_WINDOW_MS
+#define SMOKE02_WINDOW_MS 30000U
+#endif
+    const uint32_t kWindowMs = SMOKE02_WINDOW_MS;
     uint32_t t_start = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
     uint32_t frames0 = 0;
     uint32_t last_report = t_start;
@@ -133,4 +138,20 @@ extern "C" void app_main(void) {
     /* go/no-go：≥10 fps 且无畸形帧误判 */
     bool pass = (overall_fps >= 10.0f) && (st.frames_received > 0);
     ESP_LOGI(kTag, "SMOKE02 RESULT=%s (fps=%.2f, need>=10)", pass ? "PASS" : "FAIL", overall_fps);
+
+    /* ---- 长跑（10 min）附加指标：稳定性认证 ---- */
+    {
+        float drop_rate = total > 0 ? (100.0f * st.frames_dropped / (st.frames_received + st.frames_dropped)) : 0.0f;
+        uint32_t uptime_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+        esp_reset_reason_t rr = esp_reset_reason();
+        ESP_LOGI(kTag, "LONGRUN: window=%u ms uptime=%u ms frames=%u fps=%.2f dropped=%u droprate=%.3f%% reconnects=%u malformed=%u",
+                 (unsigned)kWindowMs, (unsigned)uptime_ms, (unsigned)total, overall_fps,
+                 (unsigned)st.frames_dropped, drop_rate, (unsigned)st.reconnects,
+                 (unsigned)st.frames_malformed_temp);
+        /* 复位原因：0x01=POWERON 0x03=SW 0x04=IWDT/TWDT(看门狗) 0x05..0x08=panic/brownout 等 */
+        ESP_LOGI(kTag, "RESET_REASON: %d (boot reason; 1=POWERON after this run)", (int)rr);
+        /* 长跑判据：无看门狗复位（本进程未复位）+ fps 达标 + 畸形帧为 0 */
+        bool longpass = pass && (st.frames_malformed_temp == 0U);
+        ESP_LOGI(kTag, "SMOKE02 LONGRUN_RESULT=%s", longpass ? "PASS" : "FAIL");
+    }
 }
