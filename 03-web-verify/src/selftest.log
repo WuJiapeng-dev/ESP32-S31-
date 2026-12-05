@@ -1,0 +1,32 @@
+﻿=== 模块 13 协议层自测（mock 设备）===
+  [PASS] 自动配置调用 thermal_init
+  [PASS] 自动配置调用 get_thermal_cfg
+  [PASS] 热成像配置返回 fps_x10=150
+  [PASS] 13 条命令词映射到 13 个 cmd 名
+  [PASS] 闭合继电器 -> arm
+  [PASS] 关闭装置 -> shutdown
+  [PASS] 停止 -> stop
+  [PASS] 闭合继电器需要二次确认
+  [PASS] 二次确认前继电器未闭合
+  [PASS] 确认后继电器闭合
+  [PASS] 确认后进入 MONITOR
+  [PASS] 锁定态闭合被拒绝
+  [PASS] 复位后 locked=0
+  [PASS] 复位后进入 WAIT_ARM（§11.2 B1）
+  [PASS] ≥70℃ 拒闭
+  [PASS] 客户端本地拦截非 WAIT_ARM 的 FFC
+  [PASS] 设备侧亦拒绝 MONITOR 中的 thermal_calib
+  [PASS] WAIT_ARM 中 FFC 成功
+  [PASS] 状态面板 state
+  [PASS] 状态面板 t_max
+  [PASS] get_log 返回日志数组
+  [PASS] 日志含 seq 字段
+  [PASS] set_threshold 生效
+  [PASS] set_cmdword 生效
+  [PASS] config_wifi 生效
+  [PASS] export_cfg 返回配置
+  [PASS] 收到 alarm 事件
+  [PASS] alarm 含元位号
+  [PASS] 请求超时被 reject
+  [PASS] 未连接时调用报错
+=== 通过 30 / 失败 0 ===
