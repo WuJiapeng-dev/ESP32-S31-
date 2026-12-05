@@ -1,0 +1,180 @@
+﻿[clang] test_app_state
+[run] test_app_state
+=== 模块 06 主状态机全分支表单测（§11.2）===
+B1 CUTOFF 复位后进 WAIT_ARM，不重新 MOVE；MOVE 仅 IDLE/WAIT_ARM 触发
+   after reset: state=WAIT_ARM station=3 locked=0
+B2 MOVE 超时 10 s -> 停电机 + 回前态 + 播"到站失败"
+   after timeout: state=IDLE speak=到站失败
+B3 软到站比对失败 -> 停电机 + 回前态 + 播"停靠偏移请核对" + 不进 MONITOR
+   state=IDLE speak=停靠偏移请核对
+B4 pending_confirm 超时 10 s 清除 + 播"确认超时"；无 pending 播"无待确认项"
+   after timeout: pending=0 speak_len=12
+   confirm without pending: speak_len=15
+B5 识别失败重试 2 次 -> 无缓存进降级（不阻塞保护链）
+   after 3 failures: state=IDLE degrade=1 recog_req=3
+B6 测温链路故障 -> ALARM(播"测温链路故障") -> CUTOFF 锁定
+   state=CUTOFF locked=1 speak=测温链路故障
+B7 MONITOR 中说闭合 -> 播"已闭合"不动作；WAIT_ARM 中说断开 -> 播"已断开"
+   monitor close: relay_calls=0 speak_len=9
+B8 手动运动中新运动命令覆盖旧的（最新优先）；停止清空
+   cmds: 4 6 5
+B9 MOVE 中屏蔽非停止命令；急停任何状态有效（含锁定/播报期）
+B10 重启回 IDLE；NVS lock/locked 置位则直接 CUTOFF（配置复位不清锁定）
+   locked boot: state=CUTOFF locked=1
+B11 长按 -> F103 本地重初始化；锁定态同时清锁定回 WAIT_ARM
+   after long press: reinit=1 state=WAIT_ARM locked=0
+B12 复位后高温拒闭：确认闭合时若仍高温不进入 MONITOR
+B13 报警瞬间存多帧快照（前 1–2 + 后 1–2）
+   before=2 (alarm) speak_has_ref=1
+   after=2 state=CUTOFF
+§11.8 事件队列：满时只丢 EVT_FRAME_RX，其余事件不丢
+状态合法性校验
+=== 通过 123 / 失败 0 ===
+[clang] test_audio
+[run] test_audio
+=== 模块 04 语音命令词单测 ===
+1. 13 条命令词默认文本与 id 对齐（§3.4/§6）
+2. 高危指令进入二次确认（§3.4/§7.17）
+   close relay -> exec=1 needs_confirm=1 pending=2
+3. 确认只作用于当前 pending；无 pending 播"无待确认项"（§7.17）
+   confirm with no pending -> exec=0 tts_ok=1
+   confirm with arm pending -> exec=1 carried_pending=2
+4. pending 10 s 超时 -> 清除 + 播"确认超时"（§7.17）
+   at +9999ms -> timed_out=0
+   at +10000ms -> timed_out=1 tts_ok=1
+5. 锁定态拒绝闭合 -> 播"请先复位"（§3.5）
+   close relay while locked -> exec=0 tts_ok=1
+6. MONITOR（继电器闭合）中运动命令 -> 播"请先断开继电器"（§3.4）
+   forward in MONITOR -> exec=0 tts_ok=1
+7. MOVE 中仅"停止"有效，其余屏蔽（§3.4）
+   stop while moving -> exec=1
+8. 播报期间不响应识别（§11.5 互斥防自激）
+   stop while speaking -> exec=0
+9. 已闭合/已断开 幂等播报（§11.2）
+   close when closed -> exec=0 tts_ok=1
+10. 播报拼接：位号 + 类别名 + 固定句（§3.4 例"U3 稳压芯片异常发热即将断电"）
+   sentence len=38 bytes
+   hex=5533e7a8b3e58e8be88aafe78987e5bc82e5b8b8e58f91e783ade58db3e5b086e696ade794b5
+11. sim 注入与真麦走同一状态机（统计分别计数）
+12. 完整二次确认流程：闭合 -> 确认 -> 执行 -> 待确认清空
+=== 通过 69 / 失败 0 ===
+[clang] test_element_map
+[run] test_element_map
+=== 模块 01 元件地图单测 ===
+1. JSON 序列化符合 §11.1 结构
+   json(267) = {"ver":1,"img_w":640,"img_h":480,"items":[{"id":1,"ref":"U3","name":"LDO","cat":"regulator","bbox":[100,120,80,60]},{"id":2,"ref":"R7","name":"10k","cat":"resistor","bbox":[300,200,20,10]},{"id":3,"ref":"C12","name":"100uF","cat":"capacitor","bbox":[500,400,40,40]}]}
+2. JSON 解析往返一致
+3. 解析拒绝非法输入
+4. CRC32 稳定且对内容敏感
+5. 原子落盘：tmp -> rename -> NVS(ptr/crc/cache)
+   order: 1 2 3  (1=write_tmp 2=rename 3=nvs_set)
+6. TF 缺失 -> NVS 小地图缓存回退（§11.4）
+   degraded=0 item_count=3
+7. 无 TF 且无 NVS 缓存 -> 降级标记
+8. 识别流程状态机（§3.1）
+9. 清晰度预筛仅提示，不作硬判据（§3.1）
+   low laplacian: state=3 laplacian_ok=0
+10. 核对不符 -> 重新识别电路板（重拍，§3.1）
+   after reidentify: state=1 retry=1
+11. 上云失败（断网）-> FAILED + 降级（§3.1/§7.14）
+   state=6 degrade=1 reason=network unreachable
+12. 地图校验边界
+=== 通过 69 / 失败 0 ===
+[clang] test_judge
+[run] test_judge
+=== 模块 03 异常判定单测 ===
+1. ≥70 ℃ 持续 ≥3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ℃ 持续不清零 / 不报警
+3. ≥90 ℃ 连续 2 帧 -> CUT（跳过 3 s 窗口）
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 帧中 2 帧 ≥90 ℃ -> CUT
+   r= 1 0 3
+5. 单帧 ≥90 ℃ 尖峰只记日志不脱扣
+   spike=1 next=0 spike_count=1
+6. 坐标匹配（§11.3 判据逐条）
+   affine: VGA(140,140) -> thermal(35.00,35.00)
+   6.2 hit at thermal(35,35) -> HIT R2
+   6.3 hit at thermal(42,35) expand=2 -> HIT R2
+   6.4 hit at thermal(43,35) -> HIT U1
+   6.5 hit at thermal(142,107) -> HIT C3
+   6.6 hit at thermal(5,5) -> MISS (expect MISS)
+7. 测温链路故障（无帧 >2 s）
+8. 复位后高温拒闭（§3.5 ≥70 ℃）
+9. 阈值 NVS 可调即时生效
+10. 判定结果 -> 事件总线映射（§11.8）
+=== 通过 183 / 失败 0 ===
+[clang] test_link_proto
+[run] test_link_proto
+=== 模块 08 链路契约主机单测 ===
+1. CRC known vector: 0x29B1 (expect 0x29B1)
+2. loopback cmd: cmd=10 arg=-1234 seq=77 (ok)
+3. loopback status: state=5 t_max=73.50 station=2 relay=1 motor=1 (ok)
+4. bad CRC injection -> rejected (ok)
+5. truncated/fragmented injection: 9606 prefixes NEED_MORE, full OK (ok)
+6. magic desync resync at offset 5 (ok)
+7. illegal len/type rejected (ok)
+8. max payload 40000 boundary (ok)
+9. payload sizes per §11.1 (ok)
+10. struct layout + contract strings per §11.1 (ok)
+11. voice command set: 13 words, dangerous/motion classification (ok)
+12. seq duplicate suppression: 6 frames -> 3 executions (ok)
+=== 通过 59 / 失败 0 ===
+[clang] test_power_manager
+[run] test_power_manager
+=== 模块 05 断电保护单测 ===
+1. 上电默认：继电器断开 / 电机断电 / 未锁定（§3.5 常开）
+2. 闭合继电器需二次确认（§3.4）；3. 确认后闭合
+   arm without confirm -> 3 (expect REJECTED_NO_CONFIRM=3)
+   arm with confirm -> 0
+4. 锁定态拒绝闭合（§3.5）
+   arm while locked -> 1 (expect REJECTED_LOCKED=1)
+5. 复位后 >=70 ℃ 拒闭（§3.5）
+   arm at 75 C -> 2 (expect REJECTED_HOT=2)
+6. 手动断开继电器不锁定（§3.5 回 WAIT_ARM）
+7. 报警断电：锁定 + 先断被测板再切电机（§3.5 顺序）
+   order: relay motor
+8. 急停任何状态有效（含锁定态，§3.5/§7.15）
+   estop while locked -> 0
+9. 测温链路故障预防性断电（§11.2 与超温同路径）
+10. 自关机：需确认 + 断被测板→切电机→deep sleep（§3.4/§3.5）
+   shutdown order: relay motor sleep
+11. 幂等：重复闭合/断开返回 OK_ALREADY（播"已闭合"/"已断开"）
+   arm twice -> 5 (expect OK_ALREADY=5)
+12. 复位清锁定 + 状态帧 relay/motor_pwr 位（§11.1）
+   status bits after reset: relay=0 motor=0
+13. 电机电源开关独立于继电器（§3.5 关闭移动不触发继电器）
+14. 硬件下发失败（ack 超时×3）-> REJECTED_LINK（§11.6）
+   arm with relay hw failure -> 4 (expect REJECTED_LINK=4)
+15. 电源动作 -> 事件映射（§11.8）
+=== 通过 71 / 失败 0 ===
+[clang] test_thermal_optics
+[run] test_thermal_optics
+=== 模块 02 测温光学模型单测 ===
+1. LUT 全量程覆盖（关键：70/90 ℃ 判定点不得饱和，正如参考仓库窄表那样夹顶）
+   raw70=40343 -> 70.00 C | raw90=45349 -> 90.00 C | raw150=60367 -> 150.00 C | raw-20=17816 -> -20.00 C
+   [对照] raw=36000（窄表上限）-> 52.7 C
+2. 现场实测点回归（8 组 raw↔℃，误差应 <0.5 ℃）
+   max |err| = 0.090 C
+3. LUT 单调递增（646 项）
+   violations = 0
+4. 定点插值：raw 37700->5944, 37739->5960, 37779->5976 (0.01C)
+5. 每机线性标定 (a,b)
+   a=1.0000 b=2.0000
+6. 标定护栏
+7. 温度合理性范围 -20..150 ℃（§6）
+8. 发射率影响方向
+   L(100C, eps=0.95)=2.321538  L(100C, eps=0.50)=1.682744
+9. 模型反解（raw = k*L(T)+c）
+   fitted k=13364.7344 c=16239.82
+=== 通过 27 / 失败 0 ===
+
+===== SUMMARY =====
+  test_app_state : 
+  test_audio : 
+  test_element_map : 
+  test_judge : 
+  test_link_proto : 
+  test_power_manager : 
+  test_thermal_optics : 
+HOST TESTS: ALL PASS

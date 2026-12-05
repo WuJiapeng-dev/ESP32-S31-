@@ -1,0 +1,20 @@
+﻿set(SHARED_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../00-shared)
+set(MAIN_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../01-host-esp32s31/main)
+
+idf_component_register(
+    SRCS
+        "main.cpp"
+        "${SHARED_DIR}/test/test_app_state.c"
+        "${MAIN_DIR}/app/app_state.c"
+        "${SHARED_DIR}/src/link_proto.c"
+        "${SHARED_DIR}/src/contract.c"
+    INCLUDE_DIRS
+        "."
+        "${SHARED_DIR}/include"
+        "${MAIN_DIR}"
+        "${MAIN_DIR}/app"
+    REQUIRES
+        esp_timer
+)
+
+target_compile_definitions(${COMPONENT_LIB} PRIVATE APP_SELFTEST_NO_MAIN=1)

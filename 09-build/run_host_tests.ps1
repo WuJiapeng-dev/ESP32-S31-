@@ -1,8 +1,14 @@
 ﻿param(
-    [string[]]$Tests = @("test_link_proto", "test_thermal_optics", "test_judge", "test_power_manager", "test_audio", "test_element_map")
+    [string[]]$Tests = @()
 )
 # Host unit tests: compile 00-shared tests with native x86_64 clang (LLVM-MinGW) and run them.
-# Usage: run_host_tests.ps1
+#
+# Usage:
+#   run_host_tests.ps1                  # run all registered tests
+#   run_host_tests.ps1 -Tests test_judge
+#
+# Source mapping is an explicit table (a PowerShell comma inside -eq builds an ARRAY and
+# silently breaks the test, which bit us twice — keep it a hashtable).
 $ErrorActionPreference = "Continue"
 
 $pkg = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -ErrorAction SilentlyContinue |
@@ -22,6 +28,7 @@ $inc = @(
     "-I$repo\01-host-esp32s31\main\protect",
     "-I$repo\01-host-esp32s31\main\audio",
     "-I$repo\01-host-esp32s31\main\recog",
+    "-I$repo\01-host-esp32s31\main\app",
     "-I$repo\01-host-esp32s31\main\boards\cb_v1_1"
 )
 $outDir = Join-Path $repo "_host_build"
@@ -32,35 +39,47 @@ $commonSrcs = @(
     "$repo\00-shared\src\contract.c"
 )
 
+# test name -> extra production sources under test
+$extra = @{
+    "test_link_proto"     = @()
+    "test_thermal_optics" = @("$repo\01-host-esp32s31\main\thermal\thermal_optics.c")
+    "test_judge"          = @("$repo\01-host-esp32s31\main\judge\judge.c")
+    "test_power_manager"  = @("$repo\01-host-esp32s31\main\protect\power_manager.c")
+    "test_audio"          = @("$repo\01-host-esp32s31\main\audio\audio_cmdword.c")
+    "test_element_map"    = @("$repo\01-host-esp32s31\main\recog\element_map.c")
+    "test_app_state"      = @("$repo\01-host-esp32s31\main\app\app_state.c")
+}
+
+if (-not $Tests -or $Tests.Count -eq 0) { $Tests = @($extra.Keys | Sort-Object) }
+
 $fail = 0
+$summary = @()
 foreach ($t in $Tests) {
     $src = "$repo\00-shared\test\$t.c"
     if (-not (Test-Path $src)) { Write-Host "[skip] $t (not found)"; continue }
+    if (-not $extra.ContainsKey($t)) { Write-Host "[skip] $t (no source mapping)"; continue }
     $exe = Join-Path $outDir "$t.exe"
 
-    $srcs = @($src) + $commonSrcs
-    if ($t -eq "test_thermal_optics") { $srcs += "$repo\01-host-esp32s31\main\thermal\thermal_optics.c" }
-    if ($t -eq "test_judge") { $srcs += "$repo\01-host-esp32s31\main\judge\judge.c" }
-    if ($t -eq "test_power_manager") { $srcs += "$repo\01-host-esp32s31\main\protect\power_manager.c" }
-    if ($t -eq "test_audio") {
-        $srcs += "$repo\01-host-esp32s31\main\audio\audio_cmdword.c"
-    }
-    if ($t -eq "test_element_map") {
-        $srcs += "$repo\01-host-esp32s31\main\recog\element_map.c"
-    }
-
+    $srcs = @($src) + $commonSrcs + $extra[$t]
     Write-Host "[clang] $t"
     $out = & $clang -std=c11 -O1 -Wall -Wextra -Wno-unused-parameter @inc $srcs -o $exe -lm 2>&1
     if ($LASTEXITCODE -ne 0) {
-        $out | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
+        $out | Select-Object -First 25 | ForEach-Object { Write-Host "  $_" }
         Write-Host "[FAIL compile] $t"
         ++$fail
+        $summary += "$t : COMPILE-FAIL"
         continue
     }
     Write-Host "[run] $t"
-    & $exe
+    $res = & $exe 2>&1 | Out-String
+    $res.Trim() | ForEach-Object { Write-Output $_ }
+    $line = ($res -split "`n" | Where-Object { $_ -match "(?i)pass|fail|\u901a\u8fc7" } | Select-Object -Last 1)
+    $summary += "$t : $line"
     if ($LASTEXITCODE -ne 0) { Write-Host "[FAIL run] $t"; ++$fail }
 }
 
+Write-Host ""
+Write-Host "===== SUMMARY ====="
+$summary | ForEach-Object { Write-Host "  $_" }
 if ($fail -eq 0) { Write-Host "HOST TESTS: ALL PASS" } else { Write-Host "HOST TESTS: $fail FAILED" }
 exit $fail
