@@ -1,0 +1,89 @@
+﻿[clang] test_link_proto
+[run] test_link_proto
+=== 模块 08 链路契约主机单测 ===
+1. CRC known vector: 0x29B1 (expect 0x29B1)
+2. loopback cmd: cmd=10 arg=-1234 seq=77 (ok)
+3. loopback status: state=5 t_max=73.50 station=2 relay=1 motor=1 (ok)
+4. bad CRC injection -> rejected (ok)
+5. truncated/fragmented injection: 9606 prefixes NEED_MORE, full OK (ok)
+6. magic desync resync at offset 5 (ok)
+7. illegal len/type rejected (ok)
+8. max payload 40000 boundary (ok)
+9. payload sizes per §11.1 (ok)
+10. struct layout + contract strings per §11.1 (ok)
+11. voice command set: 13 words, dangerous/motion classification (ok)
+12. seq duplicate suppression: 6 frames -> 3 executions (ok)
+=== 通过 59 / 失败 0 ===
+[clang] test_thermal_optics
+[run] test_thermal_optics
+=== 模块 02 测温光学模型单测 ===
+1. LUT 全量程覆盖（关键：70/90 ℃ 判定点不得饱和，正如参考仓库窄表那样夹顶）
+   raw70=40343 -> 70.00 C | raw90=45349 -> 90.00 C | raw150=60367 -> 150.00 C | raw-20=17816 -> -20.00 C
+   [对照] raw=36000（窄表上限）-> 52.7 C
+2. 现场实测点回归（8 组 raw↔℃，误差应 <0.5 ℃）
+   max |err| = 0.090 C
+3. LUT 单调递增（646 项）
+   violations = 0
+4. 定点插值：raw 37700->5944, 37739->5960, 37779->5976 (0.01C)
+5. 每机线性标定 (a,b)
+   a=1.0000 b=2.0000
+6. 标定护栏
+7. 温度合理性范围 -20..150 ℃（§6）
+8. 发射率影响方向
+   L(100C, eps=0.95)=2.321538  L(100C, eps=0.50)=1.682744
+9. 模型反解（raw = k*L(T)+c）
+   fitted k=13364.7344 c=16239.82
+=== 通过 27 / 失败 0 ===
+[clang] test_judge
+[run] test_judge
+=== 模块 03 异常判定单测 ===
+1. ≥70 ℃ 持续 ≥3 s -> WARN
+   t=3000ms t_max=75.0 -> 2 (expect WARN=2)
+2. <70 ℃ 持续不清零 / 不报警
+3. ≥90 ℃ 连续 2 帧 -> CUT（跳过 3 s 窗口）
+   frame1=1 frame2=3 (expect SPIKE then CUT)
+4. 3 帧中 2 帧 ≥90 ℃ -> CUT
+   r= 1 0 3
+5. 单帧 ≥90 ℃ 尖峰只记日志不脱扣
+   spike=1 next=0 spike_count=1
+6. 坐标匹配（§11.3 判据逐条）
+   affine: VGA(140,140) -> thermal(35.00,35.00)
+   6.2 hit at thermal(35,35) -> HIT R2
+   6.3 hit at thermal(42,35) expand=2 -> HIT R2
+   6.4 hit at thermal(43,35) -> HIT U1
+   6.5 hit at thermal(142,107) -> HIT C3
+   6.6 hit at thermal(5,5) -> MISS (expect MISS)
+7. 测温链路故障（无帧 >2 s）
+8. 复位后高温拒闭（§3.5 ≥70 ℃）
+9. 阈值 NVS 可调即时生效
+10. 判定结果 -> 事件总线映射（§11.8）
+=== 通过 183 / 失败 0 ===
+[clang] test_power_manager
+[run] test_power_manager
+=== 模块 05 断电保护单测 ===
+1. 上电默认：继电器断开 / 电机断电 / 未锁定（§3.5 常开）
+2. 闭合继电器需二次确认（§3.4）；3. 确认后闭合
+   arm without confirm -> 3 (expect REJECTED_NO_CONFIRM=3)
+   arm with confirm -> 0
+4. 锁定态拒绝闭合（§3.5）
+   arm while locked -> 1 (expect REJECTED_LOCKED=1)
+5. 复位后 >=70 ℃ 拒闭（§3.5）
+   arm at 75 C -> 2 (expect REJECTED_HOT=2)
+6. 手动断开继电器不锁定（§3.5 回 WAIT_ARM）
+7. 报警断电：锁定 + 先断被测板再切电机（§3.5 顺序）
+   order: relay motor
+8. 急停任何状态有效（含锁定态，§3.5/§7.15）
+   estop while locked -> 0
+9. 测温链路故障预防性断电（§11.2 与超温同路径）
+10. 自关机：需确认 + 断被测板→切电机→deep sleep（§3.4/§3.5）
+   shutdown order: relay motor sleep
+11. 幂等：重复闭合/断开返回 OK_ALREADY（播"已闭合"/"已断开"）
+   arm twice -> 5 (expect OK_ALREADY=5)
+12. 复位清锁定 + 状态帧 relay/motor_pwr 位（§11.1）
+   status bits after reset: relay=0 motor=0
+13. 电机电源开关独立于继电器（§3.5 关闭移动不触发继电器）
+14. 硬件下发失败（ack 超时×3）-> REJECTED_LINK（§11.6）
+   arm with relay hw failure -> 4 (expect REJECTED_LINK=4)
+15. 电源动作 -> 事件映射（§11.8）
+=== 通过 71 / 失败 0 ===
+HOST TESTS: ALL PASS
