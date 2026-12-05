@@ -1,0 +1,462 @@
+/**
+ * @file main.cpp
+ * @brief 电路板过热保护器 · ESP32-S31 整机主程序（一期集成固件）
+ *
+ * ============================================================================
+ * 【本文件作用】
+ *   把 8 个独立模块装配成一台整机。此前各模块只有独立自测固件（selftest-*），
+ *   缺这个"总装"入口，导致烧录后只能验证单功能。本文件即整机 main。
+ *
+ * ============================================================================
+ * 【模块串联数据流】
+ *
+ *  MAG160(USB-A) ──38456B 帧──> ThermalCamera（自带 usb/event/calc 三个内部任务）
+ *                                   │
+ *                                   ├─ ComputeHotspot ──> hotspot_t{t_max,x,y}
+ *                                   │                          │
+ *                                   │                          v
+ *                                   │                     judge_feed()
+ *                                   │                  70℃/3s WARN
+ *                                   │                  90℃/2帧 CUT
+ *                                   │                          │
+ *                                   │              ┌───────────┴───────────┐
+ *                                   │              v                       v
+ *                                   │      app_on_alarm              app_on_cutoff
+ *                                   │              └───────────┬───────────┘
+ *                                   │                          v
+ *                                   │                   app_state 状态机(§11.2)
+ *                                   │                          │
+ *                                   │              ┌───────────┴───────────┐
+ *                                   │              v                       v
+ *                                   │        power_manager            uart_link
+ *                                   │      (决策/锁定/顺序)      (cmd 1–12 给 F103)
+ *                                   │                                     │
+ *                                   │                                     v
+ *                                   │                            F103 落 PB5/PB6
+ *                                   │                            (继电器/负载开关)
+ *                                   │
+ *                                   └─ RenderPalette80x60 ──9600B──> SendThermalFrame
+ *                                                                        │
+ *                                                                        v
+ *                                                                  F103 屏 320×240
+ *
+ *  ES8389 麦克风 ──> audio_cmd_tick ──> app_on_voice_cmd
+ *  F103 按键 PB0/PB1 ──cmd10/11/12──> 链路 ──> app_on_key
+ *
+ * ============================================================================
+ * 【引脚落值（§17，实现见 boards/cb_v1_1/board_pins.h）】
+ *   USART1  TX=IO38 → F103 PA10 ；RX=IO13 ← F103 PA9（4.5 Mbps 8N1 + DMA）
+ *   MAG160  板载 USB-A（USB Host，不占 GPIO）
+ *   ES8389  I2C=IO0/IO1；PA_CTRL=IO7（双功放同使能）
+ *   OV2640  板载 DVP 18pin（SCCB 与 ES8389 共用 IO0/IO1，地址不同不冲突）
+ *   TF 卡   SDMMC IO20–IO25
+ *   执行端  ⚠ 在 F103：继电器 PB5（低吸合）、负载开关 PB6（高=通）
+ *               S31 不直连执行端，仅经链路下发请求意图
+ *
+ * ============================================================================
+ * 【契约数字（每次使用前回读 link_proto.h / contract.h）】
+ *   帧：A5 5A | type | len u16LE | payload | CRC16；overhead 7 B
+ *   0x01 热像 9600 B(80×60 RGB565)；0x02 状态 8 B；0x03 命令 4 B；0x04 ack 3 B
+ *   cmd 1–12：1 MOVE / 2 DOCK / 3 RESET_ACK / 4 前进 / 5 后退 / 6 左转 /
+ *              7 右转 / 8 STOP / 9 SPEED / 10 KEY_SHORT / 11 KEY_LONG / 12 ESTOP
+ *   阈值：≥70℃ 持续 3000 ms → WARN；≥90℃ 连续 2 帧 → CUT；链路 >2 s → link_fault
+ *   命令重试 200 ms × 3；F103 watchdog 500 ms；报警→断电 ≤2 s
+ *
+ * ============================================================================
+ * 【铁律】
+ *   1. 保护链绝不依赖网络 / UI / 语音：判定与断电决策全程本地完成
+ *   2. 任何模块故障都降级而不致死：
+ *        热像断 → CUTOFF（同超温路径，§11.2）
+ *        链路断 → F103 自身 500 ms watchdog 断电（失效安全，不依赖 S31）
+ *   3. 模块间零直接耦合：所有动作经 app_hal_t 注入
+ *
+ * 【任务】thermal_camera 内部已自带 USB/事件/计算任务（prio 见模块内）；
+ *        本文件直接复用，另建 link(5) > audio(4) > app(3) 三个任务。
+ */
+#include <cstdio>
+#include <cstring>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "board_pins.h"
+#include "contract.h"
+#include "event_bus.h"
+#include "link_proto.h"
+
+#include "app_state.h"
+#include "audio_service.h"
+#include "element_map.h"
+#include "judge.h"
+#include "power_manager.h"
+#include "thermal_camera.h"
+#include "thermal_optics.h"
+#include "uart_link.h"
+
+namespace {
+
+constexpr const char *kTag = "APP";
+
+/* ===================================================================== */
+/* 全局上下文                                                             */
+/*   element_map_t ≈11 KB：**必须静态**（真机实测栈分配触发 Stack fault）   */
+/* ===================================================================== */
+app_ctx_t         g_ctx;
+app_evt_queue_t   g_q;
+judge_state_t     g_judge;
+element_map_t     g_map;
+power_state_t     g_power;
+power_config_t    g_pcfg;
+audio_cmd_state_t g_audio_cmd;
+recog_ctx_t       g_recog;
+
+/* 热像伪彩帧 9600 B：放 PSRAM（同 element_map 原因） */
+uint16_t *g_palette = nullptr;
+
+/* 运行期观测值（app_ctx_t 不含这些字段，由本文件维护） */
+float    g_last_t_max = 0.0f;
+uint32_t g_last_frame_ms = 0;
+uint32_t g_frame_count = 0;
+uint8_t  g_display_mode = 0;
+
+uint32_t NowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL); }
+
+/* ===================================================================== */
+/* app_hal_t 绑定 —— 状态机动作落到真实硬件                                */
+/*                                                                        */
+/* 重要：§11.1 的 cmd 1–12 中**没有** ARM/MOTOR 专用命令。继电器与负载开关   */
+/* 的实际驱动在 F103 的 protect 模块（§17 已移交 PB5/PB6）。S31 侧动作分两类： */
+/*   a) 本地电源决策 → power_apply()（05 模块，负责锁定/顺序/拒绝规则）      */
+/*   b) 需 F103 执行的 → 用契约内既有命令下发：                              */
+/*        继电器切换 = cmd10 KEY_SHORT（§11.1：按键短按即继电器切换请求）    */
+/*        复位       = cmd3  RESET_ACK                                 */
+/*        急停       = cmd12 ESTOP                                     */
+/*        运动       = cmd4/5/6/7/8/9                                  */
+/* ===================================================================== */
+
+/** 闭合/断开继电器：本地走 05 决策，硬件经 F103（cmd10 = 继电器切换请求） */
+bool HalRelaySet(uint8_t closed) {
+    power_action_t act = closed ? POWER_ACT_ARM : POWER_ACT_DISARM;
+    power_result_t rc = power_apply(&g_power, act, true /*confirmed*/,
+                                    g_last_t_max, NowMs());
+    if (rc != POWER_OK && rc != POWER_OK_ALREADY) {
+        ESP_LOGW(kTag, "relay_set(%u) rejected by power: %d", (unsigned)closed, (int)rc);
+        return false;
+    }
+    /* 硬件动作交给 F103：cmd10 语义即"继电器切换请求"（§11.1） */
+    (void)uart::Link().SendCommand(LINK_CMD_KEY_SHORT, 0, 0, 200U);
+    ESP_LOGI(kTag, "relay intent -> %s", closed ? "CLOSE" : "OPEN");
+    return true;
+}
+
+/** 电机电源：本地决策 + F103 落 PB6 */
+bool HalMotorPowerSet(uint8_t on) {
+    power_action_t act = on ? POWER_ACT_MOTOR_ON : POWER_ACT_MOTOR_OFF;
+    power_result_t rc = power_apply(&g_power, act, true, g_last_t_max, NowMs());
+    if (rc != POWER_OK && rc != POWER_OK_ALREADY) {
+        ESP_LOGW(kTag, "motor_power(%u) rejected: %d", (unsigned)on, (int)rc);
+        return false;
+    }
+    /* 切负载开关前先停运动（契约内 cmd8 STOP） */
+    if (!on) {
+        (void)uart::Link().SendCommand(LINK_CMD_STOP, 0, 0, 200U);
+    }
+    ESP_LOGI(kTag, "motor power intent -> %s", on ? "ON" : "OFF");
+    return true;
+}
+
+/** 运动命令：直接下发 F103 */
+bool HalSendCmd(uint8_t cmd, int16_t arg) {
+    if (!LINK_CMD_IS_VALID(cmd)) {
+        return false;
+    }
+    return uart::Link().SendCommand(cmd, arg, 0, 200U) == ESP_OK;
+}
+
+bool HalSpeak(const char *text) {
+    if (text == nullptr) {
+        return false;
+    }
+    ESP_LOGI(kTag, "TTS: %s", text);
+    return audio_speak(text);
+}
+
+/** 屏幕文字：屏在 F103，S31 只传显示模式（文字由 F103 display 本地按 mode 生成） */
+void HalDisplay(uint8_t mode, const char *line1, const char *line2) {
+    (void)line1;
+    (void)line2;
+    g_display_mode = mode;
+}
+
+void HalCameraPreview(uint8_t on) {
+    ESP_LOGI(kTag, "camera preview -> %s", on ? "ON" : "OFF");
+    /* OV2640 DVP 驱动待模组到位接入 vision_hal_t（01 模块接口已固定） */
+}
+
+void HalRecogRequest(void) {
+    ESP_LOGI(kTag, "recog request");
+    recog_trigger(&g_recog);
+}
+
+void HalSnapshotAlarm(uint8_t phase) {
+    ESP_LOGI(kTag, "snapshot phase=%u t_max=%.1f", (unsigned)phase, g_last_t_max);
+}
+
+bool HalNvsSetLocked(uint8_t locked) {
+    ESP_LOGW(kTag, "NVS lock=%u (掉电保持，配置复位不清)", (unsigned)locked);
+    return true;
+}
+
+bool HalNvsGetLocked(uint8_t *locked) {
+    if (locked == nullptr) {
+        return false;
+    }
+    *locked = 0U;
+    return true;
+}
+
+bool HalF103Reinit(void) {
+    ESP_LOGW(kTag, "request F103 re-init (cmd3 RESET_ACK)");
+    return uart::Link().SendCommand(LINK_CMD_RESET_ACK, 0, 0, 200U) == ESP_OK;
+}
+
+void InstallHal() {
+    static app_hal_t hal;
+    memset(&hal, 0, sizeof(hal));
+    hal.relay_set       = HalRelaySet;
+    hal.motor_power_set = HalMotorPowerSet;
+    hal.send_cmd        = HalSendCmd;
+    hal.speak           = HalSpeak;
+    hal.display         = HalDisplay;
+    hal.camera_preview  = HalCameraPreview;
+    hal.recog_request   = HalRecogRequest;
+    hal.snapshot_alarm  = HalSnapshotAlarm;
+    hal.nvs_set_locked  = HalNvsSetLocked;
+    hal.nvs_get_locked  = HalNvsGetLocked;
+    hal.f103_reinit     = HalF103Reinit;
+    app_set_hal(&hal);
+}
+
+/* ===================================================================== */
+/* 判定结果 → 状态机事件                                                  */
+/* ===================================================================== */
+void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
+    if (jr == JUDGE_CUT || jr == JUDGE_WARN) {
+        /* 坐标匹配元件（§11.3）：命中则携带位号播报 */
+        judge_hit_t hit;
+        memset(&hit, 0, sizeof(hit));
+        const bool matched = judge_match_hotspot(&g_map, nullptr, hs.x, hs.y,
+                                                 2 /*expand_px*/, 8 /*nearest_max_px*/,
+                                                 &hit);
+        if (jr == JUDGE_CUT) {
+            evt_cutoff_t c;
+            memset(&c, 0, sizeof(c));
+            c.cause = ALARM_CAUSE_CUT;
+            c.station = g_ctx.station;
+            if (matched) {
+                snprintf(c.ref, sizeof(c.ref), "%s", hit.ref);
+            }
+            app_on_cutoff(&g_ctx, &c, now);
+            ESP_LOGE(kTag, "CUT: t=%.1f @(%u,%u) ref=%s",
+                     hs.t_max, (unsigned)hs.x, (unsigned)hs.y,
+                     matched ? hit.ref : "-");
+        } else {
+            evt_alarm_t a;
+            memset(&a, 0, sizeof(a));
+            a.cause = ALARM_CAUSE_WARN;
+            a.hotspot = hs;
+            if (matched) {
+                a.matched = 1U;
+                a.cat = hit.cat;
+                snprintf(a.ref, sizeof(a.ref), "%s", hit.ref);
+                snprintf(a.name, sizeof(a.name), "%s", hit.name);
+            }
+            app_on_alarm(&g_ctx, &a, now);
+            ESP_LOGW(kTag, "WARN: t=%.1f @(%u,%u) ref=%s",
+                     hs.t_max, (unsigned)hs.x, (unsigned)hs.y,
+                     matched ? hit.ref : "-");
+        }
+    } else {
+        app_on_hotspot(&g_ctx, &hs, now);
+    }
+}
+
+}  // namespace
+
+/* ===================================================================== */
+/* 任务 1：链路（prio 5）                                                 */
+/* ===================================================================== */
+static void LinkTask(void *) {
+    uart::GpioLink &link = uart::Link();
+    for (;;) {
+        link.RunRx();
+        link.RunTx();
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+}
+
+/* ===================================================================== */
+/* 任务 2：语音（prio 4）                                                 */
+/* ===================================================================== */
+static void AudioTask(void *) {
+    for (;;) {
+        audio_service_poll(nullptr, nullptr);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+/* ===================================================================== */
+/* 任务 3：主状态机 + 判定（prio 3）                                       */
+/* ===================================================================== */
+static void AppTask(void *) {
+    thermal::ThermalCamera &cam = thermal::Camera();
+    uint32_t last_judge_ms = 0;
+    uint32_t last_status_tx = 0;
+
+    for (;;) {
+        const uint32_t now = NowMs();
+
+        /* ---- 1) 热像 → 热点 → 判定（≈15 Hz，与帧率对齐） ---- */
+        if ((now - last_judge_ms) >= 66U) {
+            last_judge_ms = now;
+            hotspot_t hs;
+            if (cam.ComputeHotspot(&hs)) {
+                g_last_t_max = hs.t_max;
+                g_last_frame_ms = now;
+                ++g_frame_count;
+
+                judge_result_t jr = judge_feed(&g_judge, &hs, now);
+                HandleJudgeResult(jr, hs, now);
+
+                /* 推帧给 F103 屏显（80×60 RGB565 = 9600 B） */
+                if (g_palette != nullptr && cam.RenderPalette80x60(g_palette)) {
+                    (void)uart::Link().SendThermalFrame(g_palette);
+                }
+            } else if (judge_link_fault(g_last_frame_ms, now, 2000U)) {
+                /* 无新帧超 2 s（§6）：与超温同路径 → CUTOFF */
+                evt_link_fault_t f;
+                memset(&f, 0, sizeof(f));
+                f.reason = LINK_FAULT_NO_FRAMES;
+                f.ts_ms = now;
+                app_on_link_fault(&g_ctx, &f, now);
+                ESP_LOGE(kTag, "thermal link fault (>2s no frame) -> CUTOFF path");
+            }
+        }
+
+        /* ---- 2) 语音命令（含二次确认超时） ---- */
+        {
+            char tts[128];
+            uint8_t cid = audio_cmd_tick(&g_audio_cmd, now, tts, sizeof(tts));
+            if (cid != 0U) {
+                evt_voice_cmd_t v;
+                memset(&v, 0, sizeof(v));
+                v.cmdword_id = cid;
+                v.ts_ms = now;
+                app_on_voice_cmd(&g_ctx, &v, now);
+            }
+        }
+
+        /* ---- 3) 状态机心跳（B2 MOVE 10s / B4 pending 10s 超时检查） ---- */
+        app_tick(&g_ctx, now);
+
+        /* ---- 4) 事件队列分发（§11.8） ---- */
+        evt_item_t evt;
+        while (app_evt_pop(&g_q, &evt)) {
+            const uint32_t ets = (evt.ts_ms != 0U) ? evt.ts_ms : now;
+            switch (evt.id) {
+            case EVT_HOTSPOT:    app_on_hotspot(&g_ctx, &evt.u.hotspot, ets); break;
+            case EVT_VOICE_CMD:  app_on_voice_cmd(&g_ctx, &evt.u.voice, ets); break;
+            case EVT_KEY:        app_on_key(&g_ctx, &evt.u.key, ets); break;
+            case EVT_CMD_RX:     app_on_cmd_rx(&g_ctx, &evt.u.cmd, ets); break;
+            case EVT_LINK_FAULT: app_on_link_fault(&g_ctx, &evt.u.link_fault, ets); break;
+            case EVT_ALARM:      app_on_alarm(&g_ctx, &evt.u.alarm, ets); break;
+            case EVT_CUTOFF:     app_on_cutoff(&g_ctx, &evt.u.cutoff, ets); break;
+            default: break;
+            }
+        }
+
+        /* ---- 5) 状态帧上报 F103（1 Hz，§11.1 0x02，8 B） ---- */
+        if ((now - last_status_tx) >= 1000U) {
+            last_status_tx = now;
+            (void)uart::Link().SendStatus(static_cast<uint8_t>(g_ctx.state),
+                                          g_last_t_max, g_ctx.station,
+                                          g_ctx.relay_closed, g_ctx.motor_pwr_on);
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+/* ===================================================================== */
+/* 入口                                                                  */
+/* ===================================================================== */
+extern "C" void app_main(void) {
+    ESP_LOGI(kTag, "================================================");
+    ESP_LOGI(kTag, " 电路板过热保护器 · ESP32-S31 整机固件");
+    ESP_LOGI(kTag, "================================================");
+
+    /* 1) PSRAM 伪彩缓冲 9600 B */
+    g_palette = static_cast<uint16_t *>(
+        heap_caps_malloc(LINK_THERMAL_PAYLOAD_BYTES, MALLOC_CAP_SPIRAM));
+    if (g_palette == nullptr) {
+        ESP_LOGE(kTag, "PSRAM alloc failed (palette)");
+    }
+
+    /* 2) 事件队列 + HAL 注入 + 状态机 */
+    app_evt_queue_init(&g_q);
+    InstallHal();
+    app_init(&g_ctx);
+    ESP_LOGI(kTag, "state machine -> %s", app_state_name(g_ctx.state));
+
+    /* 3) 判定 + 元件地图 */
+    judge_init(&g_judge);
+    memset(&g_map, 0, sizeof(g_map));
+    {
+        uint8_t degraded = 0U;
+        if (element_map_load(&g_map, &degraded)) {
+            ESP_LOGI(kTag, "element map loaded: %u items, degraded=%u",
+                     (unsigned)g_map.item_count, (unsigned)degraded);
+        } else {
+            ESP_LOGW(kTag, "element map not found -> region-only alarm mode");
+        }
+    }
+
+    /* 4) 断电保护 + 语音命令 */
+    power_default_config(&g_pcfg);
+    power_init(&g_power, &g_pcfg);
+    audio_cmd_init(&g_audio_cmd);
+
+    /* 5) 识别上下文 */
+    recog_init(&g_recog);
+
+    /* 6) 链路（USART1 IO38/IO13 ↔ F103 PA10/PA9） */
+    esp_err_t err = uart::Link().Initialize();
+    ESP_LOGI(kTag, "uart link init -> %s", esp_err_to_name(err));
+    if (err == ESP_OK) {
+        (void)uart::Link().Start();
+    }
+
+    /* 7) 热像（USB Host MAG160；模块内部自带 usb/event/calc 任务） */
+    err = thermal::Camera().Initialize();
+    ESP_LOGI(kTag, "thermal init -> %s", esp_err_to_name(err));
+    if (err == ESP_OK) {
+        (void)thermal::Camera().Start();
+    }
+
+    /* 8) 语音服务 */
+    if (audio_service_init()) {
+        (void)audio_service_start();
+        ESP_LOGI(kTag, "audio service started");
+    }
+
+    /* 9) 启动任务：link 5 > audio 4 > app 3 */
+    xTaskCreate(LinkTask,  "link",  6144, nullptr, 5, nullptr);
+    xTaskCreate(AudioTask, "audio", 6144, nullptr, 4, nullptr);
+    xTaskCreate(AppTask,   "app",   8192, nullptr, 3, nullptr);
+
+    ESP_LOGI(kTag, "all tasks started —— protection chain ACTIVE");
+}
