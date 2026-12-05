@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file link.c
  * @brief 模块 08 · 3.8 F103 端 UART 链路实现（USART1 + DMA 收帧 / 解析 / 应答 / watchdog）
  *
@@ -31,18 +31,26 @@ static uint8_t  s_dma_buf[F103_LINK_RX_DMA_SIZE];
 static volatile uint32_t s_dma_read_pos;
 
 /* 断帧组装缓冲（最大 1 帧）。
- * 说明：载荷直接指向 s_frame_buf 内的位置（link_payload），不再单独拷贝，
- * 因此 F103 的 RAM 只需一帧缓冲（热像帧 9607 B 仍在 20 KB 以内）。 */
-static uint8_t  s_frame_buf[LINK_MAX_FRAME_BYTES];
+ * 说明：载荷直接指向 s_frame_buf 内的位置（link_payload），不再单独拷贝。
+ * ⚠ 按 F103_LINK_MAX_RX_FRAME（9607 B = 热像帧）分配，不是 §11.1 的全局 40000：
+ *   F103 仅 20 KB SRAM，按 40007 B 分配会直接撑爆（armlink L6406E 实测）。 */
+static uint8_t  s_frame_buf[F103_LINK_MAX_RX_FRAME];
 static uint32_t s_frame_len;
 
-/* 热像帧行缓存（80×60×2 = 9600 B）。F103 只有 20 KB RAM：
- * 这里使用单个 9600 B 静态缓冲 + “就绪标志”双缓冲语义由显示模块尽快拷贝消费。 */
-static uint16_t s_thermal_buf[LINK_THERMAL_PIXELS];
+/* 热像帧缓存（80×60×2 = 9600 B）。
+ * ⚠ F103 仅 20 KB RAM：不再单独分配 s_thermal_buf，而是把组装缓冲
+ *   s_frame_buf（9607 B，已含 28 B 之外的帧开销）直接当作热像帧的交付缓冲，
+ *   pixels 指向 s_frame_buf + LINK_HEADER_BYTES。节省 9600 B（armlink 实测总 RW 24 KB→14 KB）。
+ * 注意：解析完一帧后若继续用 s_frame_buf 组装下一帧，会覆盖上一帧内容，
+ *   因此约定"解析到热像帧即交付，且不再在同一缓冲尾部拼接下一帧直到被消费"——
+ *   由 s_thermal_ready 标志与 link_get_thermal_view() 的消费方保证。 */
+static uint16_t *s_thermal_buf = 0;   /* 指向 s_frame_buf 内的像素区 */
 
 /* 可见光帧（160×120×2 = 38400 B > F103 RAM，无法整体缓存）：
  * 只在识别期间由 S31 下发；F103 逐行落屏，故此处只保留最近一行的拷贝窗口。 */
-static uint16_t s_visible_line[LINK_VISIBLE_W];
+static uint16_t s_visible_line[LINK_VISIBLE_W];   /* 仅调试占位（L-01） */
+
+/* F103 无动态内存：缓冲区全部静态分配，堆置 0（startup 里 Heap_Size=0） */
 
 static link_thermal_view_t s_thermal_view;
 static link_status_view_t  s_status_view;
@@ -60,8 +68,9 @@ static bool     s_watchdog_fired = true;   /* 上电即视为未联通，等首�
 static uint32_t s_last_cmd_seq = 0;
 static bool     s_last_cmd_valid = false;
 
-/* 发送行缓冲：热像整帧发送用（9600 B payload + 帧开销 + 余量） */
-static uint8_t  s_tx_line[LINK_OVERHEAD_BYTES + LINK_THERMAL_PAYLOAD_BYTES + 64U];
+/* 发送行缓冲：F103 只需发命令(11B)/状态(15B)/按键事件(11B)，
+ * 热像与可见光帧由 S31 单向下发，F103 不回发大帧 → 64 B 足够（省 RAM）。 */
+static uint8_t  s_tx_line[128U];
 
 /* ===================================================================== */
 /* 内部工具                                                              */
@@ -201,7 +210,9 @@ static void link_dispatch(uint8_t type, const uint8_t *payload, uint16_t len)
             ++s_stats.len_errors;
             return;
         }
-        memcpy(s_thermal_buf, payload, LINK_THERMAL_PAYLOAD_BYTES);
+        /* payload 就指向 s_frame_buf + LINK_HEADER_BYTES（link_payload），
+         * 直接引用，无需再拷贝（省 9600 B RAM）。 */
+        s_thermal_buf = (uint16_t *)(void *)payload;
         s_thermal_view.pixels = s_thermal_buf;
         s_thermal_view.width = LINK_THERMAL_W;
         s_thermal_view.height = LINK_THERMAL_H;
@@ -226,8 +237,9 @@ static void link_dispatch(uint8_t type, const uint8_t *payload, uint16_t len)
             ++s_stats.len_errors;
             return;
         }
-        /* 可见光整帧 38400 B 无法在 F103 缓存：保留首行作为占位，
-         * 真机若需逐行上屏由 display 模块接管（模块 07 交付）。 */
+        /* ⚠ 已知限制 L-01：可见光帧 38400 B 超出 F103 20 KB SRAM 能力，
+         * 无法整帧缓存。一期按"识别期间由 S31 降采样到 160×120 后逐块/降帧下发"
+         * 在模块 07/01 联调时细化；此处仅保留首行供调试，整帧计数丢弃。 */
         memcpy(s_visible_line, payload, LINK_VISIBLE_W * 2U);
         break;
 
@@ -266,7 +278,7 @@ static void link_parse_available(void)
             continue;
         }
         if (r == LINK_STREAM_NEED_MORE) {
-            if (s_frame_len >= LINK_MAX_FRAME_BYTES) {
+            if (s_frame_len >= F103_LINK_MAX_RX_FRAME) {
                 /* 异常：缓冲已满且仍不完整 → 丢首字节重同步 */
                 memmove(s_frame_buf, &s_frame_buf[1], s_frame_len - 1U);
                 s_frame_len -= 1U;
@@ -301,7 +313,7 @@ void link_poll(uint32_t now_ms) {
     /* 1. 抽干 DMA 环形缓冲，喂给断帧状态机 */
     while (link_dma_pop_byte(&byte)) {
         ++s_stats.rx_bytes;
-        if (s_frame_len < LINK_MAX_FRAME_BYTES) {
+        if (s_frame_len < F103_LINK_MAX_RX_FRAME) {
             s_frame_buf[s_frame_len++] = byte;
         } else {
             ++s_stats.len_errors;

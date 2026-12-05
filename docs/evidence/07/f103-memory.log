@@ -1,0 +1,10 @@
+﻿fromelf.exe : "C:\Users\yyn\Desktop\���ġ���?����?��?\_build_check\f103\final.axf": Error: Q0122E: Could not open file '
+C:\Users\yyn\Desktop\���ġ���?����?��?\_build_check\f103\final.axf': No such file or directory
+所在位置 行:8 字符: 8
++ $mem = & "D:\Keil_v5\ARM\ARMCC\bin\fromelf.exe" --text -z "$root\_bui ...
++        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ("C:\Users\yyn\D...le or directory:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Finished: 0 information, 0 warning and 1 error messages.
+

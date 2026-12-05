@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file link.h
  * @brief 模块 08 · 3.8 F103 端 UART 链路（USART1 + DMA 收帧 + 解析/应答）—— 头文件
  *
@@ -47,7 +47,15 @@ extern "C" {
 #define F103_LINK_ACK_TXQ_DEPTH   8U
 #endif
 #ifndef F103_LINK_RX_DMA_SIZE
-#define F103_LINK_RX_DMA_SIZE     4096U      /* DMA 环形接收缓冲             */
+#define F103_LINK_RX_DMA_SIZE     2048U      /* DMA 环形接收缓冲（F103 RAM 20 KB） */
+#endif
+/* ⚠ F103 只有 20 KB SRAM（§3.7）。最大可接收帧 = 热像帧 7+9600 = 9607 B；
+ * 可见光帧 38407 B **超出 F103 物理能力**，按 §3.7「可见光仅识别期间」由 S31 侧
+ * 降采样/裁剪后发送（见 README_07 §6 已知限制 L-01），F103 端不缓存整帧。
+ * 组装缓冲必须按"可接收最大帧长"而非 §11.1 全局 max payload 40000 分配，
+ * 否则 40007 B 的静态缓冲直接撑爆 20 KB RAM（armlink L6406E 实测）。 */
+#ifndef F103_LINK_MAX_RX_FRAME
+#define F103_LINK_MAX_RX_FRAME    (LINK_OVERHEAD_BYTES + LINK_THERMAL_PAYLOAD_BYTES)  /* 9607 */
 #endif
 #ifndef F103_LINK_CMD_REPEAT_GUARD
 #define F103_LINK_CMD_REPEAT_GUARD 1U        /* 相同 seq 去重（§11.6）        */

@@ -1,0 +1,33 @@
+﻿=== project sources ===
+[ok]   link_proto.c
+[ok]   contract.c
+[ok]   link.c
+[ok]   link_port.c
+[ok]   display.c
+[ok]   motion.c
+[ok]   key.c
+[ok]   protect.c
+[ok]   timebase.c
+[ok]   stm32f10x_it.c
+[ok]   main.c
+=== StdPeriph library ===
+[ok]   misc.c
+[ok]   stm32f10x_gpio.c
+[ok]   stm32f10x_rcc.c
+[ok]   stm32f10x_usart.c
+[ok]   stm32f10x_dma.c
+[ok]   stm32f10x_spi.c
+[ok]   stm32f10x_tim.c
+[ok]   stm32f10x_exti.c
+[ok]   system_stm32f10x.c
+=== startup ===
+[ok]   startup_stm32f10x_md.s
+
+=== link (scatter: 128K flash / 20K SRAM) ===
+[ok]   linked
+  ** Object/Image Component Sizes
+        Code (inc. data)   RO Data    RW Data    ZI Data      Debug   Object Name
+       16144        746        748        124          0          0   ROM Totals for C:\Users\yyn\Desktop\��·����ȱ�����
+\_build_check\f103\thermal_guard_f103.axf
+
+F103 build: 0 error(s), 0 warning(s)

@@ -29,3 +29,9 @@ logs/
 
 # host unit-test build outputs
 _host_build/
+
+# F103 build outputs
+*.o
+*.axf
+*.hex
+*.map

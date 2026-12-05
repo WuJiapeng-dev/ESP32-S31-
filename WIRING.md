@@ -88,3 +88,30 @@
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
 | `usb`（espressif/usb v1.6.0） | `D:\esp\projects\thermal_guard\managed_components\usb` | IDF v6.1 已把 USB Host 移出核心，须组件管理器提供；离线暂存，`idf_component.yml`→`.offline` 避免联网 |
+
+### 5.4 模块 07 · 3.7 F103 显示与底盘运动（Final-2026-12-05）
+
+**引脚全部按 §17 落值，无偏差。** 分散加载：128 KB flash / 20 KB SRAM。
+
+| 功能 | F103 引脚 | 模块端子 | 电平 / 备注 |
+| --- | --- | --- | --- |
+| USART1 TX → S31 | PA9 | S31 IO13 (UART1_RX) | 4.5 Mbps 8N1 |
+| USART1 RX ← S31 | PA10 | S31 IO38 (UART1_TX) | 同上 |
+| ILI9341 SCK / SDI | PA5 / PA7 | LCD SCK / SDI | SPI1 36 MHz；**SDO 不接** |
+| ILI9341 CS / DC / RES / LED | PA1 / PA2 / PA0 / PA4 | LCD 同名 | CS 低有效；DC 0=命令；LED 高=亮 |
+| ILI9341 VCC | 3.3V | LCD VCC | **禁接 5V** |
+| TB6612 PWMA / PWMB | PA8 / PA11 | PWMA / PWMB | TIM1_CH1/CH4，20 kHz |
+| TB6612 AIN1/AIN2、BIN1/BIN2 | PB13/PB14、PB12/PB15 | 同名 | 左/右轮方向 |
+| TB6612 STBY | 3.3V 直连 | STBY | 不受 MCU 控制 |
+| TB6612 VM | SYS_5V 经负载开关 | VM | 由 PB6 控制通断 |
+| 备用键 / 急停键 | PB0 / PB1 | — | 内部上拉，对地，100 nF；急停最高优先级 |
+| 继电器 IN | PB5 | 继电器模块 IN | **低=吸合**；上电默认高=断开 |
+| 负载开关 EN | PB6 | AO3401 栅极驱动 | **高=通**；上电默认低=断 |
+| 到站传感器 | PB7 | — | 一期预留不装 |
+| SWD | PA13 / PA14 | SWDIO / SWCLK | 下载调试 |
+
+- **重要差异（相对参考工程）**：参考工程 `S31-main1` 把 LCD 的 CS/DC/RST/BL 放在 **PB12–PB15**，与 §17 的 TB6612 引脚（PB12/PB13/PB14/PB15）**冲突**。本项目一律以 §17 为准，参考实现只借鉴代码思路。
+- 内存预算（实测 armlink + fromelf）：ROM 16,892 B（占 128 KB 的 13 %）；RAM RW 124 B + ZI 15,084 B ≈ 14.8 KB（占 20 KB 的 74 %，余 ≈5.4 KB）。
+- 构建：`09-build/build_f103.ps1`（armcc + armasm + armlink，含 StdPeriph 库与 startup）。
+- 代码文件头引脚注释：`User/board_pins.h`、`User/display/display.h/.c`、`User/motion/motion.h/.c`、`User/key/key.h/.c`、`User/protect/protect.h/.c`、`User/main.c`。
+- 交付说明：`02-slave-stm32f103/User/README_07.md`。

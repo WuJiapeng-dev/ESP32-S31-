@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file link_port.c
  * @brief 模块 08 · F103 链路板级端口层实现（USART1 PA9/PA10 + DMA1_Channel5 循环接收）
  *
@@ -121,31 +121,10 @@ void link_port_usart1_dma_stop(void) {
     DMA_ITConfig(DMA1_Channel5, DMA_IT_TC | DMA_IT_HT | DMA_IT_TE, DISABLE);
 }
 
-/* ===================================================================== */
-/* 中断入口                                                              */
-/* ===================================================================== */
-void USART1_IRQHandler(void) {
-    if (USART_GetITStatus(USART1, USART_IT_IDLE) != RESET) {
-        (void)USART1->SR;
-        (void)USART1->DR;
-    }
-    /* 溢出/帧错/噪声错：清标志（DMA 模式下 RXNE 由 DMA 消费） */
-    if (USART_GetFlagStatus(USART1, USART_FLAG_ORE) != RESET ||
-        USART_GetFlagStatus(USART1, USART_FLAG_FE) != RESET ||
-        USART_GetFlagStatus(USART1, USART_FLAG_NE) != RESET) {
-        (void)USART1->SR;
-        (void)USART1->DR;
-    }
-}
-
-void DMA1_Channel5_IRQHandler(void) {
-    if (DMA_GetITStatus(DMA1_IT_TC5) != RESET) {
-        DMA_ClearITPendingBit(DMA1_IT_TC5);
-    }
-    if (DMA_GetITStatus(DMA1_IT_HT5) != RESET) {
-        DMA_ClearITPendingBit(DMA1_IT_HT5);
-    }
-    if (DMA_GetITStatus(DMA1_IT_TE5) != RESET) {
-        DMA_ClearITPendingBit(DMA1_IT_TE5);
-    }
-}
+/* =====================================================================
+ * 中断入口说明（模块 07 集成修订）
+ * =====================================================================
+ * USART1_IRQHandler / DMA1_Channel5_IRQHandler 统一在 User/stm32f10x_it.c 中定义，
+ * 由该文件转发到 link_usart1_irq_handler() / link_dma1_ch5_irq_handler()。
+ * 本文件不再重复定义，避免 armlink L6200E "multiply defined"（实测踩坑）。
+ */

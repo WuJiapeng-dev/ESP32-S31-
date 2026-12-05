@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file config.h
  * @brief 模块 08 · F103 从机集中配置（编译期项唯一落点，业务代码不得写死）
  *
@@ -86,5 +86,29 @@
 #define CFG_LINK_POLL_MS           5U      /* link_poll 调用间隔（必须 << DMA 环绕时间）*/
 #define CFG_STATUS_TX_MS           1000U   /* 状态帧 1 Hz（§11.1）*/
 #define CFG_DISPLAY_FPS_TARGET     10U
+
+/* ===================================================================== */
+/* 6. 软到站（§3.7 / §11.2）                                              */
+/* ===================================================================== */
+#define CONFIG_MOVE_TIMEOUT_MS     10000U   /* MOVE 超时 10 s（§11.2） */
+#define CONFIG_DOCK_DIFF_THRESHOLD 24U      /* 基准帧比对差值阈值（NVS 可调，默认） */
+
+/* ===================================================================== */
+/* 7. 显示/运动常量的短别名（模块 07 源码使用 CONFIG_* 前缀，§6 集中配置）  */
+/* ===================================================================== */
+#define CONFIG_THERMAL_VIEW_W      CFG_THERMAL_VIEW_W
+#define CONFIG_THERMAL_VIEW_H      CFG_THERMAL_VIEW_H
+#define CONFIG_MOTOR_SPEED_DEFAULT CFG_MOTOR_SPEED_DEFAULT
+#define CONFIG_KEY_DEBOUNCE_MS     CFG_KEY_DEBOUNCE_MS
+#define CONFIG_KEY_LONG_PRESS_MS   CFG_KEY_LONG_PRESS_MS
+#define CONFIG_STATUS_TX_MS        CFG_STATUS_TX_MS
+#define CONFIG_DISPLAY_FPS_TARGET  CFG_DISPLAY_FPS_TARGET
+#define CONFIG_MOTOR_SW_POWERON_LEVEL CFG_MOTOR_SW_POWERON_LEVEL
+#define CONFIG_RELAY_POWERON_LEVEL CFG_RELAY_POWERON_LEVEL
+#define CONFIG_LINK_WATCHDOG_MS    CFG_LINK_WATCHDOG_MS
+#define CONFIG_LINK_RX_DMA_SIZE    CFG_LINK_RX_DMA_SIZE
+#define CONFIG_LINK_CMD_REPEAT_GUARD CFG_LINK_CMD_REPEAT_GUARD
+#define CONFIG_LINK_CMD_RESEND_MS  CFG_LINK_CMD_RESEND_MS
+#define CONFIG_LINK_CMD_RETRY      CFG_LINK_CMD_RETRY
 
 #endif /* F103_CONFIG_H */
