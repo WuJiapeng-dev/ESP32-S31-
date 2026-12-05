@@ -29,6 +29,7 @@ $inc = @(
     "-I$repo\01-host-esp32s31\main\audio",
     "-I$repo\01-host-esp32s31\main\recog",
     "-I$repo\01-host-esp32s31\main\app",
+    "-I$repo\01-host-esp32s31\tools\calib",
     "-I$repo\01-host-esp32s31\main\boards\cb_v1_1"
 )
 $outDir = Join-Path $repo "_host_build"
@@ -48,6 +49,7 @@ $extra = @{
     "test_audio"          = @("$repo\01-host-esp32s31\main\audio\audio_cmdword.c")
     "test_element_map"    = @("$repo\01-host-esp32s31\main\recog\element_map.c")
     "test_app_state"      = @("$repo\01-host-esp32s31\main\app\app_state.c")
+    "test_calibrate"      = @("$repo\01-host-esp32s31\tools\calib\calibrate.c")
 }
 
 if (-not $Tests -or $Tests.Count -eq 0) { $Tests = @($extra.Keys | Sort-Object) }
