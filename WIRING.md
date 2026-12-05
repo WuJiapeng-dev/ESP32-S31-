@@ -67,3 +67,24 @@
 - 位 bang 退路（默认关，`BOARD_LINK_BITBANG=0`）：CLK=IO38 / DATA=IO13 / READY=IO12，三线握手，仅在 UART 吞吐不达标时启用。
 - 代码文件头引脚注释：`01-host-esp32s31/main/link/uart_link.h`、`02-slave-stm32f103/User/link/link.h/.c`、`boards/cb_v1_1/board_pins.h`、`User/config.h`。
 - 本模块未改动 §17 引脚落值（无偏差）；**新增环境约束**：ESP-IDF v6.1 无法在中文路径下编译，构建走 `09-build/build_module.ps1` 同步到 ASCII 暂存目录（详见 `01-host-esp32s31/main/link/README_08.md` §6 D-01）。
+
+### 5.2 模块 02 · 3.2 MAG160 USB Host 直连测温（Final-2026-12-05）
+
+**MAG160Core 走板载 USB-A（USB Host 直连），不占用 P1 任何 GPIO。**
+
+| 信号 | S31 引脚 | 模块端子 | 电平 / 备注 |
+| --- | --- | --- | --- |
+| USB VBUS / D+ / D- / GND | 板载 USB-A 座（USB OTG FS） | MAG160Core USB 插头 | 5 V VBUS 板载供电；**VID=0x833C**、PID=0x0001 |
+| 热像输出 → F103 屏 | 经模块 08 链路（IO38/IO13 → PA9/PA10） | — | §11.1 0x01 帧，80×60 RGB565 9600 B |
+
+- 协议端点（§3.2）：`0x03` 写命令 / `0x82` 读 ack / `0x81` 收帧 / `0x84` 校准；帧 38456 B = 28 + 38400 + 28。
+- **本模块无 P1 引脚，未改动 §17 落值（无偏差）。**
+- 操作约束：**FFC（SetShutterState 0x6BB6B672）仅 WAIT_ARM 允许**，其余状态拒绝（真机实测 MONITOR 被拒）。
+- 代码文件头引脚注释：`01-host-esp32s31/main/thermal/thermal_camera.h/.cpp`（本模块无 GPIO，注明 USB-A 走线）。
+- 交付与 spike 报告：`01-host-esp32s31/main/thermal/README_02.md`。
+
+### 5.3 离线第三方组件（构建依赖，非接线项）
+
+| 组件 | 位置 | 说明 |
+| --- | --- | --- |
+| `usb`（espressif/usb v1.6.0） | `D:\esp\projects\thermal_guard\managed_components\usb` | IDF v6.1 已把 USB Host 移出核心，须组件管理器提供；离线暂存，`idf_component.yml`→`.offline` 避免联网 |

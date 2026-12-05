@@ -18,7 +18,7 @@ Get-ChildItem -Path $src -Force | Where-Object { $exclude -notcontains $_.Name }
     Copy-Item -Path $_.FullName -Destination $dst -Recurse -Force
 }
 
-foreach ($rel in @("00-shared", "01-host-esp32s31", "02-slave-stm32f103")) {
+foreach ($rel in @("00-shared", "01-host-esp32s31", "02-slave-stm32f103", "managed_components")) {
     $srcDir = Join-Path $repoRoot $rel
     if (-not (Test-Path $srcDir)) { continue }
     $dstDir = Join-Path $AsciiRoot $rel
@@ -42,6 +42,7 @@ try {
         $code = 0
     } else {
         if (-not (Test-Path (Join-Path $dst "sdkconfig"))) {
+            python -c "import shutil; shutil.rmtree('build', ignore_errors=True)"
             Write-Host "[build] set-target esp32s31"
             idf.py --preview set-target esp32s31 2>&1 | Out-Host
         }
