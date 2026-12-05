@@ -115,3 +115,17 @@
 - 构建：`09-build/build_f103.ps1`（armcc + armasm + armlink，含 StdPeriph 库与 startup）。
 - 代码文件头引脚注释：`User/board_pins.h`、`User/display/display.h/.c`、`User/motion/motion.h/.c`、`User/key/key.h/.c`、`User/protect/protect.h/.c`、`User/main.c`。
 - 交付说明：`02-slave-stm32f103/User/README_07.md`。
+
+### 5.5 模块 04 · 3.4 语音（板载座，不占 P1，Final-2026-12-05）
+
+| 信号 | S31 引脚 | 模块端子 | 电平 / 备注 |
+| --- | --- | --- | --- |
+| ES8389 I2C SDA | **IO0** | codec SDA | 与 OV2640 SCCB **共用总线**（地址不同不冲突） |
+| ES8389 I2C SCL | **IO1** | codec SCL | 同上 |
+| 音频 I2S BCLK/WS/DOUT/DIN | 板载固定 | codec I2S | 16 kHz / 16 bit / **立体声帧 L=R=同一路单声道 PCM** |
+| 功放使能 PA_CTRL | **IO7** | U4/U5 EN | **双功放同使能**，不得只使能一路 |
+| 喇叭 SPKL / SPKR | — | 双座 | 单只喇叭插任一座均响（L=R 复制） |
+| 麦克风 | 板载双 MEMS | — | **未到货**：`BOARD_MIC_PRESENT=0` + 串口 `sim <cmdId>` 注入 |
+
+- **本模块未改动 §17 落值（无偏差）**；实测日志：`audio ready: 16k/16bit/stereo L=R, PA_CTRL=IO7, mic_present=0`、`i2s bytes written=28672`。
+- 交付说明：`01-host-esp32s31/main/audio/README_04.md`。

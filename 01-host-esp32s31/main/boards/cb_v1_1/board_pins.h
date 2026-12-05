@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file board_pins.h
  * @brief 板级引脚集中配置 —— 慧勤智远 ESP32-S31 CB V1.1（N16R16V）
  *
@@ -14,8 +14,14 @@
 #define BOARD_PINS_H
 
 #include <cstdint>
+
+/* ESP-IDF 驱动头只在需要时引入：纯计算模块（如 04 的音频逻辑、03 判定、05 电源）
+ * include 本头只是想拿引脚宏，不应被迫依赖 uart/gpio 驱动（否则缺 REQUIRES 即编译失败）。
+ * 需要驱动类型的模块（08 link）定义 BOARD_PINS_NEED_DRIVERS 后再 include。 */
+#ifdef BOARD_PINS_NEED_DRIVERS
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#endif
 
 /* ===================================================================== */
 /* 0. 板卡标识                                                            */
@@ -35,12 +41,18 @@
 /* 2. S31 ↔ F103 链路（§17：UART 主路；位 bang 退路默认关）                */
 /*    UART1 经 GPIO 矩阵落 IO38(TX) / IO13(RX)                            */
 /* ===================================================================== */
+/* UART 端口号 1（UART_NUM_1 的数值；不在纯逻辑模块引入 uart.h） */
+#define BOARD_LINK_UART_PORT_NUM  1
+#ifdef BOARD_PINS_NEED_DRIVERS
 #define BOARD_LINK_UART_PORT      UART_NUM_1
+#endif
 #define BOARD_LINK_TX_GPIO        38   /* → F103 PA10 (USART1_RX)            */
 #define BOARD_LINK_RX_GPIO        13   /* ← F103 PA9  (USART1_TX)，10K 上拉  */
 #define BOARD_LINK_BAUD           4500000   /* 4.5 Mbps 8N1（§3.8）          */
 #define BOARD_LINK_BAUD_LONG_WIRE 3000000   /* >20 cm 走线降 3 Mbps（§17）   */
+#ifdef BOARD_PINS_NEED_DRIVERS
 #define BOARD_LINK_RX_PULLUP      GPIO_PULLUP_ENABLE  /* IO13 10K 上拉（§17）*/
+#endif
 
 /* 上位/下位共用：>20 cm 走线请置 1，自动降 3 Mbps */
 #ifndef BOARD_LINK_LONG_WIRE_20CM

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file uart_link.cpp
  * @brief 模块 08 · 3.8 S31 端硬件 UART 链路驱动（GpioLink）实现
  *
@@ -21,6 +21,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#define BOARD_PINS_NEED_DRIVERS 1
 #include "board_pins.h"
 
 namespace {
