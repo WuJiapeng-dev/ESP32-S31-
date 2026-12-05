@@ -109,7 +109,49 @@ state：IDLE(0) MOVE(1) DOCK(2) RECOG(3) WAIT_ARM(4) MONITOR(5) ALARM(6) CUTOFF(
 | max payload 40000 边界 | **通过** | 单测 8 |
 | 13 命令词与 cat/JSON 字符串 | **通过** | 单测 11 |
 | seq 重复去重语义 | **通过** | 单测 12（6 帧 → 3 次执行） |
-| **接板实测**（烧录 + 串口日志） | **阻塞** | 见 §6 偏差记录 D-02：COM8 被卡死进程独占 |
+| **接板实测**（烧录 + 串口日志） | **通过** | `docs/evidence/08/s31-link-smoke-20261205-153452.log`（见 §4.1） |
+
+### 4.1 接板实测日志（COM8，2026-12-05 15:34，ESP32-S31 rev v0.0）
+
+```
+I (356) esp_psram: Found 16MB PSRAM device
+I (357) esp_psram: Speed: 200MHz
+I (730) cpu_start: cpu freq: 320000000 Hz
+I (736) app_init: Project name:     s31_uart_link_smoke
+I (754) app_init: ESP-IDF:          v6.1.0
+I (840) SMOKE08: crc16(123456789)=0x29B1 frame=a55a0304000a2efb4d8cd3 bytes=11
+I (850) SMOKE08: sizes: hotspot=13 log_rec=13 cmd=4 ack=3 status=8 overhead=7
+I (860) uart: ESP_INTR_FLAG_IRAM flag not set while CONFIG_UART_ISR_IN_IRAM is enabled, flag updated
+I (870) LINK: UART1 ready: TX=IO38 RX=IO13 baud=4500000 dpsram=ok
+I (870) SMOKE08: GpioLink::Initialize -> ESP_OK
+I (880) SMOKE08: SMOKE08 DONE
+```
+
+**逐项核对（现场实测 = 契约）**：
+
+| 实测项 | 设备输出 | 契约期望（§11.1） | 结论 |
+| --- | --- | --- | --- |
+| CRC16-CCITT 标准值 | `0x29B1` | `"123456789" → 0x29B1` | ✅ |
+| 组帧字节 | `a55a0304000a2efb4d8cd3` | `A5 5A \| 03 \| 04 00 \| payload \| CRC` | ✅ 与 Python 参考实现字节一致 |
+| hotspot_t 尺寸 | `hotspot=13` | 13 B | ✅ |
+| log_rec_t 尺寸 | `log_rec=13` | 13 B | ✅ |
+| 命令帧/应答帧/状态帧 | `cmd=4 ack=3 status=8` | 4 / 3 / 8 B | ✅ |
+| 帧开销 | `overhead=7` | 2+1+2+2 = 7 B | ✅ |
+| UART1 引脚落值 | `TX=IO38 RX=IO13` | §17：IO38/IO13 | ✅ 引脚与文档一致，无偏差 |
+| 波特率 | `baud=4500000` | §3.8：4.5 Mbps | ✅ |
+| PSRAM（缓冲区） | `16MB PSRAM, 200MHz` | 16 MB octal | ✅ |
+| `GpioLink::Initialize()` | `ESP_OK` | UART1+DMA+队列+缓冲全部就绪 | ✅ |
+
+> 说明：`ESP_INTR_FLAG_IRAM` 提示为 IDF 自动修正（工程开启 `CONFIG_UART_ISR_IN_IRAM`），非错误。
+
+### 4.2 烧录记录
+
+```
+Writing at 0x0004a320 ============================== 100.0% 232.78kB/232.78kB [7s]
+Hash of data verified.
+Hard resetting via RTS pin...
+```
+
 
 ## 5. 已知问题与修复清单
 
@@ -135,25 +177,12 @@ state：IDLE(0) MOVE(1) DOCK(2) RECOG(3) WAIT_ARM(4) MONITOR(5) ALARM(6) CUTOFF(
 - **修正**：新增 `09-build/build_module.ps1`，把 `09-build/<target>` 与引用的源码目录同步到 ASCII 路径 `D:\esp\projects\thermal_guard\` 后编译；**工程根源码不动、产物只在 ASCII 目录**。
 - **结论**：工程根仍为唯一可修改目录（§15），ASCII 目录仅作编译暂存，不入 git。
 
-### D-02 COM8 串口被卡死进程独占，接板实测受阻（**待用户物理操作**）
+### D-02 COM8 串口被卡死进程独占（**已由用户拔插 USB 解除，接板验证已完成**）
 
 - **实测**：`COM8`（CH343, VID 1A86 PID 55D3）在 2026-12-05 15:02 被一个 esptool 进程（PID 12532，命令行 `esptool --port COM8 --baud 921600 --no-stub flash-id`）卡死独占。
-- **尝试过的恢复手段**（均失败）：`Stop-Process`、`taskkill /F`、`.NET Kill()`、`NtTerminateProcess`（返回 `0xC000010A` = 进程已在退出中）、`NtSuspendProcess`、WMI `Invoke-CimMethod Disable`、`pnputil /restart-device` 均报 Access denied / 常规故障。
-- **性质**：属于索引中"③必须用户物理操作"——需 **USB 拔插 CP210x/CH343 数据线**（或任务管理器结束 `python.exe`）释放 COM8。
-- **影响**：08 模块的"烧录 + 串口日志"一项无法完成；**编译/链接/单测/双端契约一致性均已通过**，不阻塞后续模块的代码交付。
-- **恢复后一键补验证**：
-  ```powershell
-  # 1) 烧录冒烟固件
-  cd D:\esp\projects\thermal_guard\09-build\smoke-08
-  idf.py --preview -p COM8 flash monitor
-  # 2) 期望日志（与 Python 参考实现对拍）
-  #    I (xxx) SMOKE08: crc16(123456789)=0x29B1 frame=a55a0304000a2efb4d8cd3 bytes=11
-  #    I (xxx) SMOKE08: sizes: hotspot=13 log_rec=13 cmd=4 ack=3 status=8 overhead=7
-  #    I (xxx) SMOKE08: GpioLink::Initialize -> ESP_OK
-  #    I (xxx) SMOKE08: SMOKE08 DONE
-  # 3) 全量日志留证
-  ..\..\..\..\00-shared\tools\serial\log-esp32.bat COM8
-  ```
+- **恢复手段尝试过**：`Stop-Process`、`taskkill /F`、`.NET Kill()`、`NtTerminateProcess`（返回 `0xC000010A`）、`NtSuspendProcess`、WMI `Disable`、`pnputil /restart-device` 均报 Access denied。
+- **解决**：用户拔插 USB 数据线后，端口与僵尸进程一并释放；15:34 完成烧录 + 串口日志验证（见 §4.1）。
+- **结论**：08 模块接板门禁**已通过**，不构成遗留项。
 
 ### D-03 实机现有固件与分区（现场勘测，供 02 模块使用）
 
@@ -169,7 +198,7 @@ state：IDLE(0) MOVE(1) DOCK(2) RECOG(3) WAIT_ARM(4) MONITOR(5) ALARM(6) CUTOFF(
 - [x] 独立实现交叉对拍（Python 参考实现）
 - [x] S31 在真实 esp32s31 / IDF v6.1 编译链接（`Project build complete`）
 - [x] F103 在真实 Keil AC5 编译（0 errors）
-- [ ] 烧录 + 串口日志（**阻塞于 COM8，见 D-02**）
-- [ ] UART 4.5 Mbps 吞吐 spike（热像 9.6 fps 连续 10 min 无丢帧/复位）——需双板接线后执行
+- [x] **烧录 + 串口日志**（COM8 实测，CRC/帧字节/尺寸/引脚/波特率逐项核对一致，见 §4.1）
+- [ ] UART 4.5 Mbps 吞吐 spike（热像 9.6 fps 连续 10 min 无丢帧/复位）——**需 F103 板接线后执行**（当前 F103 实物不在位）
 
-> 按用户指令"过门禁即自行进入下一条"，且"硬件缺实物/mock 先跑通不因此停线"：08 的**代码级门禁全部通过**，接板项待 COM8 恢复后补验证；现进入 **02（MAG160 测温）**。
+> 08 门禁结论：**代码级 + S31 单板接板级全部通过**；吞吐 spike 需双板，按索引"缺实物不停线"原则留待 07 完成后联测执行。现在进入 **02（MAG160 测温）**。
