@@ -50,3 +50,20 @@
 - IO16/IO17/IO18 芯片 NC（P1 第 6 脚空脚）。
 - S31 备用：IO9/IO8/IO15/IO19/IO37/IO39；F103 后期：PB7。
 - 一期不做电池/额外供电/功率预算设计。
+
+## 5. 模块交付接线表（按 bring-up 顺序汇总，每模块追加一节）
+
+### 5.1 模块 08 · 3.8 S31↔F103 硬件 UART 链路（Final-2026-12-05）
+
+| 信号 | S31 引脚 | F103 引脚 | 电平 / 备注 |
+| --- | --- | --- | --- |
+| S31 TX → F103 RX | **IO38**（P1 第 13 脚） | **PA10**（USART1_RX） | 3.3V TTL，4.5 Mbps 8N1，TX/RX 均 DMA |
+| S31 RX ← F103 TX | **IO13**（P1 第 5 脚） | **PA9**（USART1_TX） | **IO13 装 10K 上拉到 3.3V** |
+| 共地 | GND（P1 17 / 20） | GND | 必须共地 |
+| 供电 | 3.3V（P1 18 / 19） | 3.3V | ≥500 mA（供 F103 + ILI9341） |
+
+- 走线 **>20 cm** 时两端同时降 **3 Mbps**：S31 置 `BOARD_LINK_LONG_WIRE_20CM=1`（`boards/cb_v1_1/board_pins.h`），F103 置 `CFG_LINK_LONG_WIRE=1`（`User/config.h`）。
+- F103 侧串口日志（`log-stm32.bat`）另行接一路 USB-TTL 到 PA9/PA10 之外的调试口，不与链路共线。
+- 位 bang 退路（默认关，`BOARD_LINK_BITBANG=0`）：CLK=IO38 / DATA=IO13 / READY=IO12，三线握手，仅在 UART 吞吐不达标时启用。
+- 代码文件头引脚注释：`01-host-esp32s31/main/link/uart_link.h`、`02-slave-stm32f103/User/link/link.h/.c`、`boards/cb_v1_1/board_pins.h`、`User/config.h`。
+- 本模块未改动 §17 引脚落值（无偏差）；**新增环境约束**：ESP-IDF v6.1 无法在中文路径下编译，构建走 `09-build/build_module.ps1` 同步到 ASCII 暂存目录（详见 `01-host-esp32s31/main/link/README_08.md` §6 D-01）。

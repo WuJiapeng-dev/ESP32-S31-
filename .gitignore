@@ -21,3 +21,8 @@ dist/
 # os
 Thumbs.db
 Desktop.ini
+# build staging (ASCII path copy, never committed)
+_build_check/
+logs/
+*.bin
+!docs/evidence/**/*.bin
