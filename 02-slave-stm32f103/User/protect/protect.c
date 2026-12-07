@@ -17,9 +17,7 @@
  */
 #include "protect.h"
 
-#include "stm32f10x.h"
-#include "board_pins.h"
-#include "config.h"
+#include "project.h"
 #include "motion.h"
 
 static volatile bool s_relay_closed = false;

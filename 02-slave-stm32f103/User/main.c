@@ -14,9 +14,7 @@
  *
  * 【纯 C / Keil AC5】
  */
-#include "stm32f10x.h"
-#include "board_pins.h"
-#include "config.h"
+#include "project.h"
 
 #include "timebase.h"
 #include "link.h"
@@ -41,7 +39,6 @@ static uint16_t s_visible_line[160];
 /* 软到站（§3.7）：运动定时 + 基准帧比对 */
 static uint32_t s_move_start_ms = 0;
 static uint32_t s_move_timeout_ms = CONFIG_MOVE_TIMEOUT_MS;
-static uint8_t  s_travel_station = 0;
 static bool     s_moving = false;
 
 /* ===================================================================== */
@@ -158,7 +155,6 @@ void app_on_move_cmd(uint8_t station)
     if (!protect_motor_power_is_on()) {
         return;
     }
-    s_travel_station = station;
     s_move_start_ms = timebase_millis();
     s_move_timeout_ms = CONFIG_MOVE_TIMEOUT_MS;
     s_moving = true;

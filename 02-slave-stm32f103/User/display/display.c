@@ -18,9 +18,7 @@
 #include <stdio.h>   /* snprintf：此前缺失导致隐式声明（Keil 警告 #223-D） */
 #include <string.h>
 
-#include "stm32f10x.h"
-#include "board_pins.h"
-#include "config.h"
+#include "project.h"
 
 /* ===================================================================== */
 /* 5×7 ASCII 点阵（列存储，bit0 在顶；单元格 6×8）                        */
@@ -112,15 +110,6 @@ static void lcd_data8(uint8_t d)
     lcd_cs(1U);
     GPIO_SetBits(LCD_DC_PORT, LCD_DC_PIN);
     lcd_spi_byte(d);
-    lcd_cs(0U);
-}
-
-static void lcd_data16(uint16_t d)
-{
-    lcd_cs(1U);
-    GPIO_SetBits(LCD_DC_PORT, LCD_DC_PIN);
-    lcd_spi_byte((uint8_t)(d >> 8));
-    lcd_spi_byte((uint8_t)d);
     lcd_cs(0U);
 }
 

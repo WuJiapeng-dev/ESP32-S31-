@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file link_port.c
  * @brief 模块 08 · F103 链路板级端口层实现（USART1 PA9/PA10 + DMA1_Channel5 循环接收）
  *
@@ -12,10 +12,9 @@
  */
 #include "link_port.h"
 
-#include "stm32f10x.h"
+#include "project.h"
 
 /* 板级 config.h（模块 07 交付）提供毫秒时基；此处在无 timebase 时用 SysTick 兜底 */
-#include "config.h"
 
 /* ===================================================================== */
 /* 内部                                                                  */

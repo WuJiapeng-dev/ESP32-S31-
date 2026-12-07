@@ -4,7 +4,7 @@
  *
  * 引脚落值（§17）：USART1 PA9/PA10；按键 PB0/PB1（EXTI）；其余见 board_pins.h。
  */
-#include "stm32f10x.h"
+#include "project.h"
 #include "stm32f10x_it.h"
 
 #include "timebase.h"

@@ -15,9 +15,7 @@
  */
 #include "key.h"
 
-#include "stm32f10x.h"
-#include "board_pins.h"
-#include "config.h"
+#include "project.h"
 #include "protect.h"
 
 /* 消抖与判定参数（config.h 集中定义） */

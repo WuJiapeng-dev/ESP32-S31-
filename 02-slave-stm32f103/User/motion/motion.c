@@ -19,9 +19,7 @@
  */
 #include "motion.h"
 
-#include "stm32f10x.h"
-#include "board_pins.h"
-#include "config.h"
+#include "project.h"
 
 static volatile motion_dir_t s_dir = MOTION_STOP;
 static volatile uint8_t s_speed = 0;

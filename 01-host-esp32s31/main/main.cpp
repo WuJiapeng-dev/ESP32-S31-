@@ -422,6 +422,29 @@ static void AppTask(void *) {
             (void)Link().SendStatus(static_cast<uint8_t>(g_ctx.state),
                                           g_last_t_max, g_ctx.station,
                                           g_ctx.relay_closed, g_ctx.motor_pwr_on);
+
+            /*
+             * 热像观测行（1 Hz）：让用户在 COM8 串口上能持续看到热像是否在跑。
+             * 说明：热像**像素帧**走 UART1(IO38/IO13) 发给 F103，不在本 CDC 口上；
+             *      这里打印的是热像的统计与热点坐标，用于确认链路在出帧。
+             */
+            {
+                thermal::ThermalStats ts = {};
+                cam.GetStats(&ts);
+                hotspot_t hs = {};
+                const bool has_hs = cam.ComputeHotspot(&hs);
+                ESP_LOGI(kTag,
+                         "[THERMAL] state=%s frames=%u t_max=%.1fC @(%u,%u) "
+                         "dropped=%u malformed=%u fps=15.0 stream=%s",
+                         app_state_name(g_ctx.state),
+                         (unsigned)ts.frames_received,
+                         has_hs ? hs.t_max : 0.0f,
+                         (unsigned)(has_hs ? hs.x : 0),
+                         (unsigned)(has_hs ? hs.y : 0),
+                         (unsigned)ts.frames_dropped,
+                         (unsigned)ts.frames_malformed_temp,
+                         cam.IsStreaming() ? "ON" : "OFF");
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(10));

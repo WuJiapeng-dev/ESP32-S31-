@@ -19,7 +19,7 @@
 
 #include <string.h>
 
-#include "stm32f10x.h"
+#include "project.h"
 #include "link_port.h"   /* 板级：时钟/时基/中断使能（User/link/link_port.h 或 board 层） */
 
 /* ===================================================================== */

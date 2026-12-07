@@ -6,8 +6,7 @@
  */
 #include "timebase.h"
 
-#include "stm32f10x.h"
-#include "board_pins.h"
+#include "project.h"
 
 static volatile uint32_t s_ms = 0;
 
