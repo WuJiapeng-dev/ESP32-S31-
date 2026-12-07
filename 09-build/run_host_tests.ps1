@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string[]]$Tests = @()
 )
 # Host unit tests: compile 00-shared tests with native x86_64 clang (LLVM-MinGW) and run them.
@@ -51,6 +51,7 @@ $extra = @{
     "test_app_state"      = @("$repo\01-host-esp32s31\main\app\app_state.c")
     "test_calibrate"      = @("$repo\01-host-esp32s31\tools\calib\calibrate.c")
     "test_arduino_core"   = @()
+    "test_link_duplex"    = @()
 }
 
 if (-not $Tests -or $Tests.Count -eq 0) { $Tests = @($extra.Keys | Sort-Object) }
