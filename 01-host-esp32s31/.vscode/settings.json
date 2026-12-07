@@ -43,5 +43,6 @@
   ],
   "clangd.onConfigChanged": "restart",
 
-  "C_Cpp.intelliSenseEngine": "disabled"
+  "C_Cpp.intelliSenseEngine": "disabled",
+  "idf.currentSetup": "D:\\esp\\v6.1\\esp-idf"
 }
