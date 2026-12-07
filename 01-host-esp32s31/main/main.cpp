@@ -444,6 +444,65 @@ static void AppTask(void *) {
                          (unsigned)ts.frames_dropped,
                          (unsigned)ts.frames_malformed_temp,
                          cam.IsStreaming() ? "ON" : "OFF");
+
+                /*
+                 * 测温诊断（每 5 秒一次）：定位"热点恒在 (60,116)、温度 128℃"的问题。
+                 * 打印：全场 raw 统计 + 热点邻域 + 四角 + 最后几行末几个点的原始值。
+                 * 用途：判断是真实热源、帧尾坏行、还是换算表问题。
+                 */
+                static uint32_t s_diag_ms = 0;
+                if (has_hs && (now - s_diag_ms) >= 5000U) {
+                    s_diag_ms = now;
+                    /*
+                     * 诊断用帧缓冲必须放 PSRAM。
+                     * ThermalFrame 含 38400 B 像素数组；若放任务栈会触发
+                     * "Stack protection fault"（本项目已多次踩坑，实测复现）。
+                     * 这里用 static 指针 + 一次性 malloc，避免每次分配。
+                     */
+                    static thermal::ThermalFrame *s_probe = nullptr;
+                    if (s_probe == nullptr) {
+                        s_probe = static_cast<thermal::ThermalFrame *>(
+                            heap_caps_malloc(sizeof(thermal::ThermalFrame),
+                                             MALLOC_CAP_SPIRAM));
+                    }
+                    if (s_probe != nullptr && cam.GetLatestFrame(s_probe)) {
+                        uint16_t rmin = 0xFFFF, rmax = 0;
+                        uint32_t rsum = 0;
+                        for (uint32_t k = 0; k < thermal::kPixelCount; ++k) {
+                            uint16_t v = s_probe->pixels[k];
+                            if (v < rmin) { rmin = v; }
+                            if (v > rmax) { rmax = v; }
+                            rsum += v;
+                        }
+                        const uint32_t avg = rsum / thermal::kPixelCount;
+                        const uint16_t *px = s_probe->pixels;
+                        ESP_LOGW(kTag,
+                                 "[DIAG] raw min=%u max=%u avg=%u | hot(%u,%u) raw=%u "
+                                 "fpa=%u ffc=%u",
+                                 (unsigned)rmin, (unsigned)rmax, (unsigned)avg,
+                                 (unsigned)hs.x, (unsigned)hs.y,
+                                 (unsigned)px[(uint32_t)hs.y * thermal::kWidth + hs.x],
+                                 (unsigned)s_probe->fpa_raw, s_probe->ffc_ok ? 1U : 0U);
+                        ESP_LOGW(kTag,
+                                 "[DIAG] corners TL=%u TR=%u BL=%u BR=%u C=%u",
+                                 (unsigned)px[0],
+                                 (unsigned)px[thermal::kWidth - 1],
+                                 (unsigned)px[(thermal::kHeight - 1) * thermal::kWidth],
+                                 (unsigned)px[thermal::kPixelCount - 1],
+                                 (unsigned)px[(thermal::kHeight / 2) * thermal::kWidth +
+                                              thermal::kWidth / 2]);
+                        for (uint16_t yy = thermal::kHeight - 3; yy < thermal::kHeight; ++yy) {
+                            ESP_LOGW(kTag,
+                                     "[DIAG] row y=%u: x0=%u x40=%u x60=%u x80=%u x120=%u",
+                                     (unsigned)yy,
+                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 0],
+                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 40],
+                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 60],
+                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 80],
+                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 120]);
+                        }
+                    }
+                }
             }
         }
 
@@ -520,6 +579,35 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "thermal init -> %s", esp_err_to_name(err));
     if (err == ESP_OK) {
         (void)thermal::Camera().Start();
+
+        /*
+         * 开机自校准（FFC）—— 实机诊断发现的必要步骤。
+         *
+         * 【问题】未做 FFC 时每个像素的非均匀性偏置完全不同：
+         *   实测 raw min=0 / max=54816（差 3 倍），四角 TL=18456 / BR=42420，
+         *   导致热点恒在 (60,116) 且温度虚高到 128℃，
+         *   开机即触发误断电（CUTOFF），整个生命周期进不到 WAIT_ARM，
+         *   而 §3.2 规定 FFC 只在 WAIT_ARM 允许 → 形成死锁，永远无法校准。
+         *
+         * 【处理】在启动 AppTask（状态机）之前，先等首帧到达，
+         *   用 LINK_STATE_WAIT_ARM 作为参数调用一次 RequestFfc()。
+         *   这符合 §3.2 本意（运行期非法状态仍拒绝 FFC），
+         *   只是把"开机自校准"提前到状态机接管之前。
+         */
+        ESP_LOGI(kTag, "waiting for first thermal frame before FFC ...");
+        int wait_ms = 0;
+        while (!thermal::Camera().IsStreaming() && wait_ms < 5000) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            wait_ms += 100;
+        }
+        ESP_LOGI(kTag, "first frame after %d ms, streaming=%d",
+                 wait_ms, thermal::Camera().IsStreaming() ? 1 : 0);
+        /* 再等 2 帧稳定，避免在校准过程中读到半帧 */
+        vTaskDelay(pdMS_TO_TICKS(200));
+
+        esp_err_t ferr = thermal::Camera().RequestFfc(LINK_STATE_WAIT_ARM);
+        ESP_LOGI(kTag, "boot FFC -> %s", esp_err_to_name(ferr));
+        vTaskDelay(pdMS_TO_TICKS(500));   /* 让快门动作完成 */
     }
 
     /* 8) 语音服务 */

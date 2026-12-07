@@ -1,0 +1,48 @@
+﻿rst:0x1 (POWERON),boot:0x7f (SPI_FAST_FLASH_BOOT)
+I (871) APP: ================================================
+I (881) APP:  Thermal Guard ?? ESP32-S31 FULL FIRMWARE (integrated)
+I (891) APP: ================================================
+I (891) APP: relay intent -> OPEN
+I (891) APP: motor power intent -> OFF
+I (901) APP: state machine -> IDLE
+W (901) APP: element map not found -> region-only alarm mode
+I (911) SCCB: SCCB bit-bang ready: SCL=IO39 SDA=IO55 (touch FPC must be UNPLUGGED)
+E (911) CAM: no camera on SCCB (read_pid=ESP_ERR_NOT_FOUND, probe addr=0x00)
+I (921) SCCB: SCCB released (pins back to high-Z)
+W (921) CAMSVC: camera init failed (ESP_ERR_NOT_FOUND) -> recognition degraded, protection chain unaffected
+W (931) APP: camera unavailable (ESP_ERR_NOT_FOUND) -> recognition degraded, thermal protection chain UNAFFECTED
+I (941) LINK: UART1 ready: TX=IO38 RX=IO13 baud=4500000 dpsram=ok
+I (951) APP: uart link init -> ESP_OK
+I (981) THERMAL: USB host ready VID=0x833C lut=646 entries
+I (981) APP: thermal init -> ESP_OK
+I (981) AUDIO: audio ready: 16k/16bit/stereo L=R, PA_CTRL=IO7, mic_present=0
+I (981) AUDIO: BOARD_MIC_PRESENT=0 -> mic path compiled but NOT started; use 'sim <cmdId>'
+I (991) APP: audio service started
+I (991) APP: all tasks started -- protection chain ACTIVE
+I (1361) THERMAL: new USB device addr=1
+I (1821) THERMAL: new USB device addr=2
+I (1831) APP: [THERMAL] state=IDLE frames=0 t_max=0.0C @(0,0) dropped=0 malformed=0 fps=15.0 stream=OFF
+I (1861) THERMAL: MAG160Core connected VID=0x833C PID=0x0001 iface=0
+I (1941) THERMAL: image stream started
+W (2231) APP: NVS lock=1 (persists across reset, config-reset does NOT clear)
+I (2431) APP: relay intent -> OPEN
+I (2631) APP: motor power intent -> OFF
+I (2631) APP: snapshot phase=1 t_max=129.9
+I (2631) APP: snapshot phase=1 t_max=129.9
+E (2631) APP: CUT: t=129.9 @(60,116) ref=-
+I (2831) APP: [THERMAL] state=CUTOFF frames=11 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (3841) APP: [THERMAL] state=CUTOFF frames=26 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (4861) APP: [THERMAL] state=CUTOFF frames=42 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (5841) APP: [THERMAL] state=CUTOFF frames=57 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (6861) APP: [THERMAL] state=CUTOFF frames=72 t_max=128.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (7841) APP: [THERMAL] state=CUTOFF frames=87 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (8841) APP: [THERMAL] state=CUTOFF frames=102 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (9871) APP: [THERMAL] state=CUTOFF frames=118 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (10841) APP: [THERMAL] state=CUTOFF frames=132 t_max=128.7C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (11841) APP: [THERMAL] state=CUTOFF frames=147 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (12851) APP: [THERMAL] state=CUTOFF frames=163 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (13851) APP: [THERMAL] state=CUTOFF frames=178 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (14861) APP: [THERMAL] state=CUTOFF frames=193 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (15861) APP: [THERMAL] state=CUTOFF frames=208 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (16861) APP: [THERMAL] state=CUTOFF frames=223 t_max=128.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (17861) APP: [THERMAL] state=CUTOFF frames=238 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON

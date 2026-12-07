@@ -1,0 +1,45 @@
+﻿I (981) APP: waiting for first thermal frame before FFC ...
+I (2141) THERMAL: FFC request (WAIT_ARM)
+I (2141) THERMAL: FFC done
+I (2141) APP: boot FFC -> ESP_OK
+I (2671) APP: [THERMAL] state=IDLE frames=9 t_max=130.3C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+E (3121) APP: CUT: t=130.2 @(60,116) ref=-
+I (3661) APP: [THERMAL] state=CUTOFF frames=24 t_max=130.3C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (4661) APP: [THERMAL] state=CUTOFF frames=39 t_max=130.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (5681) APP: [THERMAL] state=CUTOFF frames=54 t_max=130.3C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (6661) APP: [THERMAL] state=CUTOFF frames=69 t_max=130.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (6661) APP: [DIAG] raw min=0 max=55508 avg=31193 | hot(60,116) raw=55508 fpa=27114 ffc=1
+W (6671) APP: [DIAG] corners TL=19640 TR=25348 BL=42668 BR=43964 C=28504
+W (6671) APP: [DIAG] row y=117: x0=42652 x40=43052 x60=41404 x80=40676 x120=40780
+W (6681) APP: [DIAG] row y=118: x0=42920 x40=43500 x60=41996 x80=41536 x120=40768
+W (6691) APP: [DIAG] row y=119: x0=42668 x40=43904 x60=42972 x80=42096 x120=41832
+I (7661) APP: [THERMAL] state=CUTOFF frames=84 t_max=130.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (8661) APP: [THERMAL] state=CUTOFF frames=99 t_max=130.9C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (9681) APP: [THERMAL] state=CUTOFF frames=115 t_max=130.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (10681) APP: [THERMAL] state=CUTOFF frames=130 t_max=131.0C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (11681) APP: [THERMAL] state=CUTOFF frames=145 t_max=131.2C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (11681) APP: [DIAG] raw min=0 max=55668 avg=31258 | hot(60,116) raw=55668 fpa=27441 ffc=1
+W (11691) APP: [DIAG] corners TL=19724 TR=25472 BL=42744 BR=44064 C=28532
+W (11691) APP: [DIAG] row y=117: x0=42728 x40=43120 x60=41504 x80=40776 x120=40800
+W (11701) APP: [DIAG] row y=118: x0=43012 x40=43592 x60=42072 x80=41596 x120=40840
+W (11721) APP: [DIAG] row y=119: x0=42744 x40=44000 x60=43088 x80=42192 x120=41912
+I (12681) APP: [THERMAL] state=CUTOFF frames=160 t_max=131.2C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (13711) APP: [THERMAL] state=CUTOFF frames=176 t_max=131.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (14701) APP: [THERMAL] state=CUTOFF frames=190 t_max=131.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (15691) APP: [THERMAL] state=CUTOFF frames=206 t_max=131.6C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (16711) APP: [THERMAL] state=CUTOFF frames=221 t_max=131.7C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (16711) APP: [DIAG] raw min=0 max=55776 avg=31320 | hot(60,116) raw=55776 fpa=27709 ffc=1
+W (16721) APP: [DIAG] corners TL=19784 TR=25612 BL=42840 BR=44120 C=28616
+W (16721) APP: [DIAG] row y=117: x0=42804 x40=43168 x60=41552 x80=40824 x120=40888
+W (16731) APP: [DIAG] row y=118: x0=43108 x40=43692 x60=42144 x80=41652 x120=40912
+W (16741) APP: [DIAG] row y=119: x0=42840 x40=44116 x60=43172 x80=42228 x120=41972
+I (17711) APP: [THERMAL] state=CUTOFF frames=236 t_max=131.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (18741) APP: [THERMAL] state=CUTOFF frames=252 t_max=131.9C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (19711) APP: [THERMAL] state=CUTOFF frames=266 t_max=132.0C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (20711) APP: [THERMAL] state=CUTOFF frames=281 t_max=132.1C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (21721) APP: [THERMAL] state=CUTOFF frames=296 t_max=132.1C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (21721) APP: [DIAG] raw min=0 max=55896 avg=31389 | hot(60,116) raw=55896 fpa=27948 ffc=1
+W (21721) APP: [DIAG] corners TL=19828 TR=25740 BL=42920 BR=44252 C=28608
+W (21731) APP: [DIAG] row y=117: x0=42888 x40=43288 x60=41628 x80=40888 x120=40956
+W (21741) APP: [DIAG] row y=118: x0=43180 x40=43800 x60=42260 x80=41720 x120=40960
+W (21751) APP: [DIAG] row y=119: x0=42920 x40=44188 x60=43224 x80=42344 x120=42060

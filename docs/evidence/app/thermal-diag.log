@@ -1,0 +1,44 @@
+﻿I (1831) APP: [THERMAL] state=IDLE frames=0 t_max=0.0C @(0,0) dropped=0 malformed=0 fps=15.0 stream=OFF
+I (2831) APP: [THERMAL] state=CUTOFF frames=11 t_max=127.7C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (3841) APP: [THERMAL] state=CUTOFF frames=26 t_max=127.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (4861) APP: [THERMAL] state=CUTOFF frames=42 t_max=127.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (5841) APP: [THERMAL] state=CUTOFF frames=57 t_max=127.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (5841) APP: [DIAG] raw min=0 max=54816 avg=29631 | hot(60,116) raw=54816 fpa=26369 ffc=0
+W (5851) APP: [DIAG] corners TL=18456 TR=23972 BL=41200 BR=42420 C=26932
+W (5851) APP: [DIAG] row y=117: x0=41168 x40=41380 x60=39796 x80=39036 x120=39144
+W (5861) APP: [DIAG] row y=118: x0=41464 x40=41900 x60=40356 x80=39888 x120=39144
+W (5871) APP: [DIAG] row y=119: x0=41200 x40=42296 x60=41360 x80=40456 x120=40224
+I (6841) APP: [THERMAL] state=CUTOFF frames=72 t_max=127.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (7851) APP: [THERMAL] state=CUTOFF frames=87 t_max=127.8C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (8851) APP: [THERMAL] state=CUTOFF frames=102 t_max=127.9C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (9851) APP: [THERMAL] state=CUTOFF frames=117 t_max=127.9C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (10871) APP: [THERMAL] state=CUTOFF frames=133 t_max=128.1C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (10871) APP: [DIAG] raw min=0 max=54884 avg=29502 | hot(60,116) raw=54884 fpa=26667 ffc=0
+W (10881) APP: [DIAG] corners TL=18300 TR=23856 BL=41164 BR=42356 C=26760
+W (10881) APP: [DIAG] row y=117: x0=41164 x40=41320 x60=39728 x80=38936 x120=39004
+W (10891) APP: [DIAG] row y=118: x0=41448 x40=41880 x60=40312 x80=39828 x120=39052
+W (10901) APP: [DIAG] row y=119: x0=41164 x40=42252 x60=41308 x80=40416 x120=40132
+I (11871) APP: [THERMAL] state=CUTOFF frames=148 t_max=128.1C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (12881) APP: [THERMAL] state=CUTOFF frames=163 t_max=128.2C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (13881) APP: [THERMAL] state=CUTOFF frames=178 t_max=128.1C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (14901) APP: [THERMAL] state=CUTOFF frames=194 t_max=128.2C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (15891) APP: [THERMAL] state=CUTOFF frames=208 t_max=128.1C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (15891) APP: [DIAG] raw min=0 max=54924 avg=29417 | hot(60,116) raw=54924 fpa=26786 ffc=0
+W (15891) APP: [DIAG] corners TL=18208 TR=23752 BL=41164 BR=42340 C=26668
+W (15901) APP: [DIAG] row y=117: x0=41132 x40=41308 x60=39672 x80=38900 x120=39012
+W (15911) APP: [DIAG] row y=118: x0=41440 x40=41820 x60=40276 x80=39772 x120=39036
+W (15921) APP: [DIAG] row y=119: x0=41164 x40=42196 x60=41236 x80=40336 x120=40116
+I (16891) APP: [THERMAL] state=CUTOFF frames=224 t_max=128.2C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (17901) APP: [THERMAL] state=CUTOFF frames=239 t_max=128.3C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (18901) APP: [THERMAL] state=CUTOFF frames=254 t_max=128.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (19931) APP: [THERMAL] state=CUTOFF frames=269 t_max=128.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (20951) APP: [THERMAL] state=CUTOFF frames=285 t_max=128.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+W (20951) APP: [DIAG] raw min=0 max=54968 avg=29350 | hot(60,116) raw=54968 fpa=26935 ffc=0
+W (20951) APP: [DIAG] corners TL=18116 TR=23704 BL=41148 BR=42316 C=26616
+W (20961) APP: [DIAG] row y=117: x0=41104 x40=41288 x60=39636 x80=38920 x120=38960
+W (20971) APP: [DIAG] row y=118: x0=41440 x40=41800 x60=40252 x80=39772 x120=38992
+W (20971) APP: [DIAG] row y=119: x0=41148 x40=42204 x60=41260 x80=40324 x120=40100
+I (21941) APP: [THERMAL] state=CUTOFF frames=300 t_max=128.3C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (22941) APP: [THERMAL] state=CUTOFF frames=315 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (23971) APP: [THERMAL] state=CUTOFF frames=330 t_max=128.4C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
+I (24971) APP: [THERMAL] state=CUTOFF frames=346 t_max=128.5C @(60,116) dropped=2 malformed=0 fps=15.0 stream=ON
