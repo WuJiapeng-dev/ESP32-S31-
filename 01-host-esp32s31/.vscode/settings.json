@@ -2,13 +2,13 @@
   "files.encoding": "utf8",
   "files.associations": {
     "*.h": "c",
-    "sdkconfig.defaults": "properties"
+    "sdkconfig.defaults": "properties",
+    "sdkconfig": "properties"
   },
   "terminal.integrated.defaultProfile.windows": "PowerShell",
-  "C_Cpp.default.compileCommands": "${workspaceFolder}/.vscode/compile_commands.json",
-  "C_Cpp.intelliSenseEngineFallback": "enabled",
   "search.exclude": {
     "**/build/**": true,
+    "**/managed_components/**": true,
     "**/Objects/**": true,
     "**/Listings/**": true,
     "**/docs/word/**": true,
@@ -18,14 +18,30 @@
     "**/__pycache__": true,
     "**/*.pyc": true
   },
+
   "idf.port": "COM8",
   "idf.flashType": "UART",
   "idf.adapterTargetName": "esp32s31",
   "idf.flashBaudRate": "460800",
+
+  "idf.espIdfPath": "D:/esp/v6.1/esp-idf",
+  "idf.toolsPath": "C:/Espressif/tools",
+  "idf.pythonInstallPath": "C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe",
+  "idf.customExtraPaths": "C:\\Espressif\\tools\\riscv32-esp-elf\\esp-15.2.0_20251204\\riscv32-esp-elf\\bin;C:\\Espressif\\tools\\python\\v6.1\\venv\\Scripts;C:\\Espressif\\tools\\ninja\\1.12.1;C:\\Espressif\\tools\\cmake\\3.30.2\\bin;C:\\Espressif\\tools\\git\\cmd",
+  "idf.customExtraVars": {
+    "IDF_PATH": "D:/esp/v6.1/esp-idf",
+    "IDF_TOOLS_PATH": "C:/Espressif/tools",
+    "IDF_PYTHON_ENV_PATH": "C:/Espressif/tools/python/v6.1/venv"
+  },
+
   "clangd.path": "C:\\Espressif\\tools\\esp-clangd\\esp-21.1.3_20260408\\esp-clangd\\bin\\clangd.exe",
   "clangd.arguments": [
     "--background-index",
     "--query-driver=**",
-    "--compile-commands-dir=c:\\Users\\yyn\\Desktop\\电路板过热保护器\\01-host-esp32s31\\build"
-  ]
+    "--compile-commands-dir=${workspaceFolder}/build",
+    "--header-insertion=never"
+  ],
+  "clangd.onConfigChanged": "restart",
+
+  "C_Cpp.intelliSenseEngine": "disabled"
 }

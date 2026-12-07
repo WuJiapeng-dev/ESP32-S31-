@@ -1,7 +1,9 @@
 # ===================== 构建产物 =====================
 build/
-managed_components/
+# managed_components/ 故意不忽略：离线构建必需的 usb 组件（0.7MB），
+# 不含 build 产物，已随仓库提交以保证 clone 后可构建
 dependencies.lock
+sdkconfig
 sdkconfig.old
 _build_check/
 _host_build/

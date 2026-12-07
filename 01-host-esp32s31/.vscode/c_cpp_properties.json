@@ -3,7 +3,6 @@
     {
       "name": "ESP32-S31 (IDF)",
       "includePath": [
-        "${workspaceFolder}/../00-shared/include",
         "${workspaceFolder}/main",
         "${workspaceFolder}/main/link",
         "${workspaceFolder}/main/thermal",
@@ -13,7 +12,8 @@
         "${workspaceFolder}/main/recog",
         "${workspaceFolder}/main/app",
         "${workspaceFolder}/main/boards/cb_v1_1",
-        "${env:IDF_PATH}/components/**"
+        "${workspaceFolder}/../00-shared/include",
+        "D:/esp/v6.1/esp-idf/components/**"
       ],
       "defines": [
         "ESP_PLATFORM",
@@ -24,6 +24,7 @@
       "cStandard": "gnu23",
       "cppStandard": "gnu++26",
       "intelliSenseMode": "linux-gcc-riscv64",
+      "compileCommands": "${workspaceFolder}/build/compile_commands.json",
       "browse": {
         "path": [
           "${workspaceFolder}/main",
