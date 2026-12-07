@@ -1,73 +1,202 @@
 # 电路板过热保护器 · 工程仓库
 
-双 MCU：**主机 ESP32-S31**（视觉/测温/判定/语音/断电/物联网）＋ **从机 STM32F103CBT6**（显示/运动/按键）。
-核心保护链完全脱机；S31↔F103 链路 = **硬件 UART1（IO38/IO13 ↔ PA9/PA10，4.5 Mbps 8N1 + DMA）**，GPIO 位 bang 仅作退路（§17 Final-2026-12-05）。
+双 MCU：**主机 ESP32-S31**（视觉/测温/判定/语音/断电）＋ **从机 STM32F103**（显示/运动/按键）。
+核心保护链完全脱机；S31↔F103 链路 = **硬件 UART1（IO38/IO13 ↔ PA9/PA10，4.5 Mbps 8N1 + DMA）**。
 
-> 本仓库为下游（DeepSeek harness 子 Agent）**唯一允许修改**的输出目录。参考资料（桌面其它目录/开源仓库）只读。
+> 本仓库为下游（DeepSeek harness 子 Agent）**唯一允许修改**的输出目录。
+> 例外：STM32 端施工地为 `C:\Users\yyn\Desktop\MAG160`（提示词 16 §2.5 指定）。
 
-## 一期交付状态（Final-2026-12-05）
+---
 
-**一期 10 个模块全部交付完成**，详见 **[`docs/一期交付总览.md`](<docs/一期交付总览.md>)**。
+## 快速开始（三步）
 
-| 模块 | 内容 | 验证 |
-| --- | --- | --- |
-| 08 3.8 UART 链路 | 三契约头 + 双端驱动 | 实机烧录通过 |
-| 02 3.2 MAG160 测温 | 全量程 LUT + USB 驱动 | **实机 15.10 fps；10 min 长跑 9061 帧 无复位** |
-| 07 3.7 F103 显示运动 | ILI9341 + TB6612 + 按键 | armcc 全工程链接通过 |
-| 03 3.3 异常判定 | 双阈值 + 坐标匹配 | 真机 183/183 |
-| 05 3.5 断电保护 | 状态×指令矩阵 | 真机 71/71 |
-| 04 3.4 语音 | 13 命令词 + 二次确认 | 真机 69/69 |
-| 01 3.1 OV2640 识别 | 地图 + 原子落盘 + 流程 | 真机 69/69 |
-| 06 3.6 主状态机 | §11.2 全 13 条分支 | 真机 123/123 |
-| 09 标定工具 | 4 点仿射最小二乘 | 真机 66/66 |
-| 13 配套检验网站 | 7 面板 + 协议层 + mock | 协议层 30/30 |
+```
+双击 一键脚本\01-编译全部固件.bat      → 三套工程全编译
+双击 一键脚本\04-烧录ESP32主程序.bat   → 烧 ESP32
+双击 一键脚本\07-看ESP32运行日志.bat   → 看串口
+```
 
-主机单测合计 **667 项断言全过**。二期（10/11/12）按索引暂缓未开工。
+不确定做什么？双击 **`一键脚本\00-脚本总菜单.bat`**，输数字即可。
+详细说明见 [`一键脚本/使用说明.md`](一键脚本/使用说明.md)。
 
-**接线以 [`WIRING.md`](WIRING.md) 为唯一源**（与大纲 §17 同源；偏差记录见大纲 §17.1–17.3）。
+---
 
-## 目录结构（主机/从机明确分离）
+## 三套工程（都可以独立打开/编译/烧录）
 
-| 目录 | 归属 | 内容 | 对应提示词 |
-| --- | --- | --- | --- |
-| `00-shared/` | 两端共用 | 链路协议/契约/事件总线**唯一接口源** + 8 个单测（667 断言） | 08 |
-| `01-host-esp32s31/` | 主机 | ESP-IDF 工程：`main/{link,thermal,judge,protect,audio,recog,app}` + `tools/calib` | 01–06 08 09 |
-| `02-slave-stm32f103/` | 从机 | Keil MDK 工程：`User/{link,display,motion,key,protect}` | 07 08 |
-| `03-web-verify/` | 一期 | 配套检验网站（`index.html` + `src/` 协议层/mock） | 13 |
-| `04-phase2-iot/` | 二期(暂缓) | 物联网协议/小程序/日志本；工具链未定前不开工 | 10 11 12 |
-| `09-build/` | 构建 | 构建脚本 + 各模块真机自测固件工程 | 全部 |
-| `docs/` | 文档 | 项目总起大纲（§17 偏差记录）+ 提示词副本 + `evidence/` 验证证据 | 全部 |
+| 套 | 位置 | 工具链 | 产物 | 怎么开 |
+| --- | --- | --- | --- | --- |
+| **ESP-IDF**（主） | `01-host-esp32s31/` | ESP-IDF v6.1 | `.bin` `.elf` `.map` | **VS Code 直接打开此目录** |
+| **Keil**（从机） | `02-slave-stm32f103/`<br>施工地 `C:\Users\yyn\Desktop\MAG160` | Keil MDK 5 / ARMCC 5.06u5 | `.hex` `.axf` | 双击 `MAG160\Project.uvprojx` |
+| **Arduino**（骨架） | `06-arduino-skeleton/` | arduino-cli + esp32 core | `.bin` `.elf` | `arduino-cli compile` |
 
-主机/从机内部再按模块分子目录（`main/recog`、`main/thermal`、`User/display` 等），见各提示词"落盘路径"。
+### VS Code 打开 ESP32 工程
 
-## 串联保证（散提示词如何连成一个固件）
+`01-host-esp32s31/` 已配好 `.vscode/`：
+- `tasks.json`：6 个任务（编译 / 编译并烧录 / 只看串口 / 编 STM32 / 主机单测 / 编译全部）
+- `settings.json`：编码、搜索排除、`idf.port=COM8`、`idf.target=esp32s31`
+- `c_cpp_properties.json`：IntelliSense 路径
 
-1. **唯一接口源**：`00-shared/include/` 的 `link_proto.h`（链路帧）、`contract.h`（热点/地图/日志/命令结构）、`event_bus.h`（事件）为两端共用头文件；**任何模块不得私改契约**，改契约须同步主机+从机+大纲 §11。
-2. **编译合并**：主机单 ESP-IDF 工程、从机单 Keil 工程；各模块以组件/源文件并入，不各自成独立可执行体。
-3. **联调顺序（bring-up）**：08 契约 → 02 测温 → 07 从机显示 → 03 判定 → 05 断电 → 04 语音 → 01 识别 → 06 主状态机 → 09 标定 → 13 网站 → 二期。
-4. 每条提示词含"上游依赖 / 交付下游 / 落盘路径"，按序产出即自动串联。
+按 `Ctrl+Shift+B` 直接编译。
 
-## Git 规范（强制）
+### 产物汇总
 
-- **每完成一个阶段性部分立即本地 `git commit`**（信息含模块号，如 `feat(02): thermal USB Host 收帧`）。
-- **下游子 Agent 获用户长期授权（2026-12-03）：自验证通过后可直接 `git push`，无需逐次确认**；主 Agent（对话侧）push 仍须当次授权。
-- 预定远程：`https://github.com/WuJiapeng-dev/ESP32-S31-`（末尾疑似缺字）；push 以登记 origin 为准，远程不存在/名缺字时报告不得乱推。
-- **输出锁定**：只允许在本仓库目录内创建/修改文件；桌面 `项目提示词\`、项目目录大纲、参考目录/仓库只读。
-- 忽略构建产物：`build/`、`managed_components/`、`*.uvoptx`、`*.uvguix.*`、`__pycache__/`、`node_modules/` 等（见 .gitignore）。
+三套产物统一收集到 `release/`：
+
+```
+release/
+├── BUILD.md                          ← 编译记录（工具链版本/时间/大小/结果）
+├── esp32/thermal_guard_s31_full.bin  ← 409,104 B
+└── stm32/Project.hex                 ← 36,530 B
+```
+
+> ESP32 侧**没有 .hex**（esptool 只出 bin）。要合并镜像用
+> `esptool.py --chip esp32s31 merge_bin -o factory.bin @flash_args`。
+
+---
+
+## 目录结构
+
+```
+电路板过热保护器/
+├── 00-shared/                  契约唯一源 + 单测 + 串口工具
+│   ├── include/                link_proto.h / contract.h / event_bus.h
+│   ├── src/                    契约实现（纯 C，三端共用）
+│   ├── test/                   10 个单测文件（734 项断言）
+│   └── tools/serial/           log-esp32 / log-stm32 / log-voice
+├── 01-host-esp32s31/           主机 ESP-IDF 工程
+│   ├── .vscode/                VS Code 三件套
+│   └── main/
+│       ├── main.cpp            整机固件入口（8 模块装配）
+│       ├── link/               08 UART 链路
+│       ├── thermal/            02 MAG160 测温
+│       ├── judge/              03 异常判定
+│       ├── protect/            05 断电保护
+│       ├── audio/              04 语音
+│       ├── recog/              01 识别 + 摄像头（SCCB/DVP）
+│       ├── app/                06 主状态机
+│       ├── boards/cb_v1_1/     §17 引脚集中配置
+│       └── tools/calib/        09 标定工具
+├── 02-slave-stm32f103/         从机 Keil 工程（与 MAG160 同源）
+├── 03-web-verify/              检验网站（热像 + 可见光同屏）
+│   └── src/                    frames.js / render.js / protocol.js / mock_device.js
+├── 04-phase2-iot/              二期占位
+├── 06-arduino-skeleton/        Arduino 骨架
+├── 09-build/                   构建入口 + 真机自测工程
+│   ├── build_module.ps1         S31 编译（自动同步 ASCII 路径）
+│   ├── build_f103.ps1           F103 编译
+│   ├── app-full/                整机固件工程
+│   ├── sim-16-p1selftest/       P1 逐脚自检（提示词16 §3.1）
+│   ├── sim-16-dvpmatrix/        DVP matrix spike（§3.2）
+│   └── selftest-0X/             各模块单测固件
+├── tools/                      全部脚本（.bat/.ps1/.py）
+│   ├── build_all.bat            一键编译三套
+│   ├── build_esp32.bat          ESP32
+│   ├── build_stm32.bat          STM32
+│   ├── build_arduino.bat        Arduino
+│   ├── flash_stm32.bat          ST-Link 烧录
+│   ├── logic_check.py           双端逻辑一致性核查
+│   ├── gen_build_md.py          BUILD.md 生成
+│   ├── gen_bats.py              bat 编码生成（GBK+CRLF）
+│   ├── gen_serial_bats.py       串口脚本生成
+│   ├── gen_quick_scripts.py     一键脚本目录生成
+│   └── update_mag160_project.py MAG160 工程更新
+├── docs/
+│   ├── evidence/               每个模块的验证证据
+│   │   ├── 01/ 02/ 03/ 04/ 05/ 06/ 08/ 09/ 16/
+│   │   ├── app/                整机集成验证
+│   │   └── selftest/           真机自测日志
+│   ├── word/                   Word 版文档（16 份）
+│   ├── 提示词/                 13 条提示词（只读）
+│   ├── 一期交付总览.md
+│   ├── 使用说明书.md
+│   └── 用说明书.md
+├── 一键脚本/                   中文双击入口（跳板，不改原件）
+│   ├── 00-脚本总菜单.bat
+│   ├── 01..14-*.bat
+│   └── 使用说明.md
+├── release/                    编译产物 + BUILD.md
+├── WIRING.md                   **唯一接线表**（与大纲 §17 同源）
+├── 项目总起大纲.md              需求书（§17.x 偏差记录）
+└── README.md                   本文件
+```
+
+---
+
+## 验证状态
+
+| 项 | 结果 |
+| --- | --- |
+| 主机单元测试 | **734 项断言全过**（10 个测试文件） |
+| 双端逻辑一致性 | **35/35 一致**（`tools/logic_check.py`） |
+| ESP32 整机固件 | 编译通过，真机运行（8 模块初始化 OK） |
+| STM32 固件 | 编译通过（0 error，`MAG160\Objects\Project.hex`） |
+| Arduino 骨架 | 逻辑验证 23 项过；编译待 arduino-cli |
+| 检验网站 | 编解码 67 项过；演示模式 9 项过 |
+| 摄像头 P1 迁移 | P1 16 脚全 PASS；DVP matrix 可行；驱动已接 |
+
+---
+
+## 观测工具
+
+### 串口日志（终端）
+
+```
+一键脚本\07-看ESP32运行日志.bat [COM5]     # 看 S31
+一键脚本\08-看STM32运行日志.bat [COM5]     # 看 F103
+一键脚本\09-看语音调试日志.bat [COM5]      # 语音标签 + 出站 hex
+```
+
+脚本会自动找带 pyserial 的 python（优先 ESP-IDF venv）。
+
+### 检验网站（图形）
+
+```
+一键脚本\13-打开检验网站.bat
+```
+
+起本地 http 服务并打开 `http://localhost:8000/index.html`。
+
+**必须走 localhost**：WebSerial 只在安全上下文可用，双击 `index.html` 不行。
+
+没板子也能看：
+```powershell
+cd 03-web-verify
+node src\mock_device.js --ws 8080 --demo    # 演示设备
+```
+然后连 `ws://127.0.0.1:8080`，切「画面」页签即可看到热像和可见光在动。
+
+---
+
+## 串行观测工具（分机台）
+
+- `00-shared/tools/serial/log-esp32.bat`：看 ESP32-S31 串口日志（USB CDC）
+- `log-stm32.bat`：看 STM32 串口日志（USB-TTL）
+- `log-voice.bat`：语音标签过滤 + 出站字节 hex + 每轮总结
+- 传参覆盖端口：`log-esp32.bat COM5`
+
+---
+
+## Git 规范
+
+- 每完成一个阶段立即 `git commit`（中文信息 + 模块号 + 范围）
+- 自验证通过后可直接 `git push`（用户长期授权 2026-12-03）
+- 远程：`https://github.com/WuJiapeng-dev/ESP32-S31-`
+
+---
 
 ## 参考≠复制（硬约定）
 
-开源仓库与桌面源码含已知 bug，仅作思路参考；必须**审查→修复→优化**代码与模块间接口后再用，接口以大纲 §11 契约为唯一准绳；每个被参考模块产出"已知问题与修复清单"。
+开源仓库与桌面源码含已知 bug，仅作思路参考；必须**审查→修复→优化**后再用，
+接口以大纲 §11 契约为唯一准绳；每个被参考模块产出"已知问题与修复清单"。
 
-## 文档双份制（用户要求）
+---
 
-- **本地一份**（编辑源）：桌面 `项目提示词\`（13 提示词+索引）、项目目录 `项目总起大纲.md/.docx`。
-- **GitHub 一份**（上传份）：本仓库**根** `项目总起大纲.md`（与 README 同级）、`docs/提示词/`。
-- 后期修改**只原地更新这两份**并本地 commit；**不新增副本/版本文件**（禁止 v2、-copy、重复目录）。push 仍须用户当次明确授权。
+## 文档
 
-## 串口日志工具（接板自验证）
-
-- `00-shared/tools/serial/log-esp32.bat`：看 ESP32-S31 串口日志（USB CDC）；`log-stm32.bat`：看 STM32 串口日志（USB-TTL）。双击自动选 COM，或传参 `log-esp32.bat COM5`。
-- 底层 `serial_log.py`（pyserial）：时间戳 tee 到 `logs/<tag>-<时间>.log`，Ctrl+C 停止；`python serial_log.py --list` 列 COM。
-- 网站（03-web-verify）同样提供**双串口日志面板**（WebSerial 分别连两板），与 bat 互为终端/网页两种查看方式。
-- 下游接板后边写边自验证：每模块烧录→抓日志核对→跑验收条→过门禁才进下一模块。
+| 文档 | 说明 |
+| --- | --- |
+| `docs/一期交付总览.md` | 10 个模块交付情况 |
+| `docs/使用说明书.md` | 手把手操作 |
+| `docs/word/` | 16 份 Word 版文档 |
+| `WIRING.md` | **接线表（第 0 部分是"照此接线"）** |
+| `项目总起大纲.md` | 需求书（§17 偏差记录） |

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file protocol.js
  * @brief 模块 13 · 一期配套检验网站 —— 协议适配层（§11.1 JSON 契约）
  *
@@ -162,6 +162,7 @@ class WebSocketTransport extends TransportBase {
       let ws;
       try { ws = new WebSocket(this.url); } catch (e) { reject(e); return; }
       this.ws = ws;
+      try { ws.binaryType = 'arraybuffer'; } catch (e) { }
       ws.onopen = () => {
         this.connected = true;
         this.retry = 0;
@@ -170,6 +171,19 @@ class WebSocketTransport extends TransportBase {
         resolve();
       };
       ws.onmessage = (ev) => {
+        /*
+         * 提示词16 §8.3-1：同一条连接会同时吐文本日志与二进制帧。
+         * 二进制帧（ArrayBuffer/Blob）不走 JSON 解析，改用 'binary' 事件分流；
+         * 既有 JSON 路径保持不变（§8.8「protocol.js 只加不改」）。
+         */
+        if (typeof ev.data !== 'string') {
+          if (ev.data instanceof ArrayBuffer) {
+            this.emit('binary', new Uint8Array(ev.data));
+          } else if (typeof Blob !== 'undefined' && ev.data instanceof Blob) {
+            ev.data.arrayBuffer().then((ab) => this.emit('binary', new Uint8Array(ab)));
+          }
+          return;
+        }
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
         this.emit('message', msg);
@@ -305,6 +319,8 @@ class DeviceClient {
 
     this.transport.on('message', (m) => this._onMessage(m));
     this.transport.on('logline', (l) => this.emit('log', { tag: 'serial', level: 'info', text: l }));
+    /* 提示词16 §8：二进制帧分流（通过 'binary' 事件交给 frames.js） */
+    this.transport.on('binary', (u8) => this.emit('binary', u8));
     this.transport.on('open', () => { this.emit('connected', { kind }); this._onConnected(); });
     this.transport.on('close', () => {
       this.tracker.clearAll('disconnected');

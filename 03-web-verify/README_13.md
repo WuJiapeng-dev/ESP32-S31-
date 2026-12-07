@@ -1,123 +1,196 @@
-# 模块 13 · 一期配套检验网站（03-web-verify）
+# 模块 13 · 一期配套检验网站
 
-> 模块号：**13**；大纲章节：§11.1 JSON 契约 / §11.4 NVS / §3.2 thermal_* / §7 验收 / §14；提示词：`docs/提示词/13-一期-配套检验网站.md`
-> 交付日期：Final-2026-12-05
+> 提示词 16 §8 升级版：**串口 + 热成像 + 可见光同屏**
+> 更新日期：Final-2026-12-07
 
-## 1. 交付物清单
+## 1. 怎么打开（这里最容易翻车）
 
-| 文件 | 说明 |
-| --- | --- |
-| `03-web-verify/index.html` | 单页检验台（7 个面板 + 高危二次确认弹窗） |
-| `03-web-verify/src/protocol.js` | **协议适配层（唯一源，供二期小程序复用）**：19 条 JSON 命令、5 类事件、13 条语音命令、seq+ack+重试状态机、WebSocket/WebSerial/Bluetooth 三传输 |
-| `03-web-verify/src/app.js` | UI 层：状态面板、命令台、热像、日志快照、配置、双串口、验收清单 |
-| `03-web-verify/src/mock_device.js` | **Mock 设备**：WS 服务（`--ws 8080`）+ 无头协议自测（`--selftest`） |
-| `03-web-verify/src/selftest.log` | 协议层自测证据（30/30） |
-
-## 2. 契约实现对照
-
-| 契约 | 实现 | 验证 |
-| --- | --- | --- |
-| §11.1 **19 条 JSON 命令**（不得发明） | `PROTOCOL.JSON_CMDS`，发送前校验并提示越界 | 静态检查：唯一数 19 |
-| §11.1 **5 类事件** | `PROTOCOL.JSON_EVTS` + `alarm/cutoff/dock/reset/calib` 分发 | 静态检查：5 |
-| §3.4/§6 **13 条语音命令等效按钮** | `PROTOCOL.VOICE_COMMANDS`（含 dangerous 标记） | 静态检查：13 |
-| §3.4/§7.17 **高危二次确认** | `client.voiceCommand(1/5)` → `needconfirm` → 弹窗 → `confirmDangerous()` | 测：二次确认前 relay=0，确认后=1 |
-| §11.6 **seq + ack + 200 ms×3 重试** | `RequestTracker`（seq 1..255 循环，超时重发，耗尽 reject） | 测：请求超时被 reject |
-| §11.2 **锁定态拒绝闭合** | 客户端本地 + 设备侧双保险 | 测：锁定态闭合被拒绝 |
-| §11.2 B1 **复位后进 WAIT_ARM** | mock 设备按契约迁移 | 测：locked=0 且 state=WAIT_ARM |
-| §3.5 **≥70 ℃ 拒闭** | 设备侧拒绝 | 测：75 ℃ 拒闭 |
-| §3.2 **thermal_calib 仅 WAIT_ARM** | 客户端预检 + 设备侧双保险 | 测：MONITOR 双侧均拒 |
-| **点开自动配置**（提示词强制） | 连接后自动 `thermal_init` → `get_thermal_cfg`，失败显示原因 | 测：两命令均被调用 |
-| §11.4 **NVS 键**（set_threshold/set_cmdword/config_wifi） | 配置面板全部走契约命令 | 测：三者均生效 |
-| §11.1 **get_log / 快照** | 日志表格（seq/ts_ms/type/t_max/station/detail）+ 报警快照区 | 测：日志含 seq |
-| **双串口面板** | WebSerial 两独立面板：连接/断开/暂停/清屏/过滤/下载 `.log`；行格式 `[tag hh:mm:ss.mmm] line` | 代码就位 |
-| **验收清单** | §7 第 1–19 条逐条打勾 + 导出 JSON / Markdown 报告 | 静态检查：19 条 |
-
-## 3. 自验证证据
-
-### 3.1 协议层自测（`src/selftest.log`，无浏览器、无需真机）
+### 必须走 localhost，不能双击打开
 
 ```
-=== 模块 13 协议层自测（mock 设备）===
-  [PASS] 自动配置调用 thermal_init
-  [PASS] 自动配置调用 get_thermal_cfg
-  [PASS] 热成像配置返回 fps_x10=150
-  [PASS] 13 条命令词映射到 13 个 cmd 名
-  [PASS] 闭合继电器需要二次确认
-  [PASS] 二次确认前继电器未闭合
-  [PASS] 确认后继电器闭合
-  [PASS] 锁定态闭合被拒绝
-  [PASS] 复位后进入 WAIT_ARM（§11.2 B1）
-  [PASS] ≥70℃ 拒闭
-  [PASS] 客户端本地拦截非 WAIT_ARM 的 FFC
-  [PASS] 设备侧亦拒绝 MONITOR 中的 thermal_calib
-  [PASS] get_log 返回日志数组 / 日志含 seq 字段
-  [PASS] set_threshold / set_cmdword / config_wifi / export_cfg 生效
-  [PASS] 收到 alarm 事件 / alarm 含元位号
-  [PASS] 请求超时被 reject
-  [PASS] 未连接时调用报错
-=== 通过 30 / 失败 0 ===
+双击        03-web-verify\index.html        ← 不行！WebSerial 只在安全上下文可用
+用 http://   http://localhost:8000/...      ← 可以
 ```
 
-### 3.2 静态结构检查
+**原因**：浏览器规定 WebSerial / Web Bluetooth 只在**安全上下文**
+（`https://` 或 `http://localhost`）下可用。`file://` 一律被拒绝。
 
-```
-JSON cmds 唯一数 = 19（契约 19）
-JSON evts = 'alarm','cutoff','dock','reset','calib'（契约 5）
-语音命令条数 = 13（契约 13）
-验收条数 = 19（§7 19 条）
-面板: overview, commands, thermal, logs, config, serial, accept（7 个）
-```
-
-## 4. 使用方法
+### 一行命令启动
 
 ```powershell
-# 方式 A：无设备联调（mock）
-node src/mock_device.js --ws 8080
-# 然后浏览器打开 index.html，WS 地址填 ws://127.0.0.1:8080，点"连接"
-
-# 方式 B：连真机
-# 1) 设备开 WiFi 与调试服务（局域网 + 共享密钥）
-# 2) 浏览器打开 index.html，WS 地址填 ws://<设备IP>/ws，填入共享密钥，点"连接"
-#    连接后自动执行 thermal_init + get_thermal_cfg（点开即出热像）
-
-# 方式 C：USB 直连（WebSerial，Chrome/Edge）
-# 传输选 "WebSerial (USB)" → 连接 → 选择 ESP32-S31 的 USB CDC 口
-
-# 方式 D：BLE
-# 传输选 "Web Bluetooth" → 连接 → 选择 "ThermalGuard*" 设备
-
-# 协议层自测（CI 可跑）
-node src/mock_device.js --selftest
+cd C:\Users\yyn\Desktop\电路板过热保护器
+一键脚本\13-打开检验网站.bat
 ```
 
-## 5. 已知问题与修复清单
+它会：
+1. 起 `python -m http.server 8000 --directory 03-web-verify`
+2. 自动打开 `http://localhost:8000/index.html`
 
-| # | 问题 | 处理 |
+### 只支持 Chrome / Edge
+
+| 浏览器 | 支持 |
+| --- | --- |
+| Chrome | ✅ |
+| Edge | ✅ |
+| Firefox | ❌ 无 WebSerial |
+| Safari | ❌ 无 WebSerial |
+
+### 三个常见坑
+
+| 现象 | 原因 | 解决 |
 | --- | --- | --- |
-| 1 | **数据承载命令的返回值不在 ack 里**：`get_log`/`export_cfg`/`thermal_cfg` 的数据经**单独推送**返回，ack 只表示"命令被接受"。若只等 ack 会拿到 undefined（自测两次踩到） | 新增 `callAndWait(cmd, key)`：订阅对应推送事件（`logs`/`cfg`/`thermalcfg`）并等待数据；`getLog()`/`exportCfg()` 已改用 |
-| 2 | **客户端预检会掩盖设备侧校验**：`thermalCalib()` 在非 WAIT_ARM 就本地抛错，导致"设备侧是否也拒绝"测不到 | 自测拆成两条：①客户端本地拦截 ②绕过预检直接 `call('thermal_calib')` 验证设备侧同样拒绝（双保险都要成立） |
-| 3 | 高危命令若只有前端弹窗、后端不校验，可被绕过 | 设备侧同样校验 `confirmed`（mock 已实现；真机侧由 06/04 的二次确认保证），前端弹窗只是体验层 |
-| 4 | 日志行格式若与 `00-shared/tools/serial` 不一致，双份日志无法合并 | 统一为 `[tag hh:mm:ss.mmm] line`，tag ∈ {esp32, stm32} |
-| 5 | 断线后 pending 请求会永久挂起 | `transport.on('close')` → `tracker.clearAll('disconnected')`，全部 reject |
-| 6 | 验收报告若不落盘会丢失 | `localStorage` 自动保存 + JSON/Markdown 双格式导出 |
+| 点连接没反应 | 用 file:// 打开的 | 改走 http://localhost |
+| 选不到串口 | 被别的工具占着 | 先关掉串口监视器 / Arduino IDE |
+| 连上但没数据 | 首次连接要在弹窗里选端口 | 弹窗里手动选，别直接关 |
 
-## 6. 组件复用说明（交付模块 11 小程序）
+## 2. 三个通道
 
-`src/protocol.js` 是**纯协议层，零 DOM 依赖**，通过 `module.exports` 同时支持浏览器与 Node：
+| 通道 | 用途 | 状态 |
+| --- | --- | --- |
+| **WebSerial**（USB CDC） | **主通道** | ✅ 可用 |
+| WebSocket `ws://<ip>/ws` | WiFi 局域网 | ⚠ **未实现**（§8.6：S31 侧本轮没做 WS 服务） |
+| WebSocket 本地 mock | 演示/联调 | ✅ 可用（见第 3 节） |
 
-| 组件 | 复用方式 |
-| --- | --- |
-| `PROTOCOL` 常量 | 小程序直接 import 获取 19 命令/5 事件/13 语音命令/9 状态枚举 |
-| `DeviceClient` | 小程序把传输层换成 wx.connectSocket，其余（seq+ack+重试、二次确认、状态分发）**完全复用** |
-| `RequestTracker` | 通用请求追踪，无平台依赖 |
-| mock 设备 | 小程序开发期可直接连 `--ws 8080` 联调 |
+> **关于 WebSocket 的说明（§8.6 要求如实标注）**：
+> 网站保留了入口，但设备侧 WebSocket 服务本轮没有实现，连真机会失败。
+> 主通道用 WebSerial；本地 mock 演示时用 `ws://127.0.0.1:8080`。
 
-## 7. 验收对照
+## 3. 没板子也能看（演示模式）
 
-| 验收条（提示词 13） | 状态 |
-| --- | --- |
-| 能逐条触发 13 命令与 JSON cmd 并看到 ack/状态变化 | **通过**（命令台 + 最近 ack 表格 + 状态面板） |
-| 日志+快照可查 | **通过** |
-| 配置生效 | **通过**（阈值/命令词/WiFi/导出导入） |
-| 断网/断连不影响设备保护链 | **通过**（保护链完全在设备侧；网页断连仅失去观测，`clearAll` 不阻塞） |
-| 验收清单可打勾导出 | **通过**（19 条 + JSON/Markdown 导出） |
+这是硬要求（§8.4）：不接板、不开串口，只开页面也能看到画面在动。
+
+```powershell
+cd C:\Users\yyn\Desktop\电路板过热保护器\03-web-verify
+node src\mock_device.js --ws 8080 --demo
+```
+
+然后浏览器打开 `http://localhost:8000/index.html`：
+- 传输方式选 `WebSocket (WiFi)`
+- 地址填 `ws://127.0.0.1:8080`
+- 点「连接」
+- 切到「画面」页签 → **热像和可见光都会动**
+
+### 演示模式实测结果（无浏览器验证）
+
+```
+node src/demo_verify.js --port 8812 --seconds 6
+  热像帧 (0x01)  : 54，其中内容变化 53
+  可见光帧 (0x05): 17，其中内容变化 16
+  状态帧 (0x02)  : 5
+  CRC 错         : 0
+=== 通过 9 / 失败 0 ===
+```
+
+## 4. 画面从哪来（只许用既有帧，不许新造）
+
+| 帧类型 | 载荷 | 大小 | 频率 | 用途 |
+| --- | --- | --- | --- | --- |
+| 0x01 热像帧 | 80×60 RGB565 行优先，像素小端 | 9600 B | 15 fps | 主画面，常开 |
+| 0x05 可见光帧 | 160×120 RGB565 | 38400 B | 识别/拍照期间 | 摄像头画面 |
+| 0x02 状态帧 | state / t_max(float) / station / relay / motor_pwr | 8 B | 1 Hz | 状态条 |
+| 0x03 / 0x04 | 命令 / 应答 | 4 B / 3 B | 按需 | 按钮下发 |
+
+### 带宽账（不吹）
+
+```
+链路 4.5 Mbps ≈ 562 kB/s
+单帧可见光 38400 B ≈ 68 ms  → 理论上限约 14 fps
+热像同时开，一帧组 48000 B  → 实际封顶 10 fps 左右
+```
+
+**160×120 是契约定的，不许为提高清晰度私自改分辨率或换 JPEG**（§8.9）。
+
+## 5. 画面实现要点（§8.3 六件事）
+
+| # | 要求 | 实现 |
+| --- | --- | --- |
+| 1 | 一个 reader 分流 | `src/frames.js` `FrameReader`：扫 A5 5A → 读 type/len → 校验 CRC → 出帧；不通过字节退回按 `\n` 切行当日志 |
+| 2 | 流式拼帧 | 环形缓冲跨 chunk 拼接；超长帧/超时半帧丢弃并计数 |
+| 3 | 三块画布 | 热像 80×60→320×240（开平滑）；可见光 160×120→480×360；RGB565→RGBA 用 **65536 项预计算查表** |
+| 4 | 不掉帧写法 | 预分配 ImageData；只保留最新一帧；统一 rAF 绘制；显示 fps/丢帧/CRC 三计数 |
+| 5 | 状态条 | 从 0x02 取 t_max/state/relay/motor，大字 + 色标；阈值从固件常量注入，前端不抄 |
+| 6 | 命令面板 | 0x03 带 seq，200 ms 超时重发 ×3；按钮 pending / ack / 失败三态 |
+
+## 6. 文件清单（§8.8）
+
+| 文件 | 动作 | 说明 |
+| --- | --- | --- |
+| `src/frames.js` | **新增** | 扫帧头 / 长度校验 / CRC16 / 环形拼帧 / 统计计数（零 DOM 依赖） |
+| `src/render.js` | **新增** | RGB565 查表 → ImageData，画布 + 状态条 + 计数 |
+| `src/selftest.js` | **新增** | Node 编解码自测（67 项） |
+| `src/demo_verify.js` | **新增** | 演示模式无浏览器验证（连 WS 统计帧） |
+| `src/app.js` | 修改 | 接 reader 分流 + 画面页签逻辑 |
+| `index.html` | 修改 | 新增「画面」页签（热像/可见光/状态条/命令面板/计数） |
+| `src/protocol.js` | 只加不改 | 加 `binary` 事件分流，既有导出 API 保持兼容 |
+| `src/mock_device.js` | 修改 | 加假画面帧（`--demo`） |
+| `README_13.md` | 重写 | 本文件 |
+
+## 7. 自测
+
+### 编解码自测（不需要板、不需要浏览器）
+
+```powershell
+cd 03-web-verify
+node src\selftest.js
+```
+
+覆盖 12 组 67 项：
+- CRC 标准值 0x29B1
+- 5 种帧类型 pack/parse 往返
+- CRC 错 / 超长帧被拒并计数
+- 两帧粘连 → 2 帧；半帧拆分 → 1 帧
+- 半帧超时丢弃
+- 文本日志与二进制帧混流分流
+- 状态帧 t_max float 往返
+- 命令帧 arg 符号扩展（-1234）
+- 契约常量与 `link_proto.h` 一致
+
+结果写 `src/selftest.log`。
+
+### 协议层自测（mock 设备）
+
+```powershell
+node src\mock_device.js --selftest
+```
+
+30 项：自动配置 / 13 命令映射 / 高危二次确认 / 锁定拒绝 / 复位 / 高温拒闭 /
+FFC 门限 / 日志 / 配置 / alarm 事件 / 超时。
+
+### 演示模式自测
+
+```powershell
+# 终端 1
+node src\mock_device.js --ws 8812 --demo
+# 终端 2
+node src\demo_verify.js --port 8812 --seconds 6
+```
+
+## 8. 依赖
+
+```json
+{ "ws": "^8.23.1" }
+```
+
+安装：`pnpm add ws`（或 `npm install ws`）。仅 mock 演示服务需要，页面本身无依赖。
+
+## 9. 本轮明令禁止的事项（§8.9）
+
+- ❌ 不再写"拍照 / 取图 / 上传到电脑"的独立 bat 或 python 小工具 —— 统一由网站承担
+- ❌ 不改《大纲》§11 的帧格式
+- ❌ 不为提高清晰度改分辨率或换 JPEG
+
+## 10. 已知限制
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| WebSocket 连真机 | ❌ 不可用 | S31 侧本轮无 WS 服务（§8.6 如实标注，未实现） |
+| WebSerial 连真机 | ⚠ 待接板验证 | 代码就绪，需实际接板测试 fps ≥8、CRC 错 0 |
+| 可见光实拍 | ⚠ 待硬件 | 需 OV2640 接上 P1 后才有真实画面 |
+
+## 11. 与二期小程序的关系
+
+`src/frames.js` 与 `src/render.js` 均为**零 DOM 依赖 / 有 DOM 依赖分离**：
+- `frames.js`：纯逻辑，Node 与浏览器通用，**小程序可直接复用**
+- `render.js`：依赖 Canvas，小程序侧只需替换绘制层
+
+`src/protocol.js` 的 JSON 协议层同样零 DOM 依赖，二期小程序换传输层即可复用。

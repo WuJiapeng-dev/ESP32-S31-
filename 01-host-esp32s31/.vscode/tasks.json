@@ -1,0 +1,81 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ESP32: 编译",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}/09-build/build_module.ps1",
+        "-Target", "app-full",
+        "-Action", "build"
+      ],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "detail": "编译 ESP32-S31 整机固件（自动同步到 ASCII 暂存目录后编译）"
+    },
+    {
+      "label": "ESP32: 编译并烧录",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}/09-build/flash_and_log.ps1",
+        "-Target", "app-full",
+        "-Port", "COM8",
+        "-Seconds", "20"
+      ],
+      "problemMatcher": [],
+      "detail": "编译 + 烧录 + 抓 20 秒串口日志"
+    },
+    {
+      "label": "ESP32: 只看串口",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}/00-shared/tools/serial/serial_log.py",
+        "--port", "COM8"
+      ],
+      "problemMatcher": [],
+      "detail": "打开 ESP32-S31 串口监视（Ctrl+C 退出）"
+    },
+    {
+      "label": "STM32: 编译（MAG160）",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}/tools/build_stm32.ps1"
+      ],
+      "problemMatcher": [],
+      "detail": "用 Keil 命令行编译 C:\\Users\\yyn\\Desktop\\MAG160\\Project.uvprojx"
+    },
+    {
+      "label": "主机单测",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", "${workspaceFolder}/09-build/run_host_tests.ps1"
+      ],
+      "group": "test",
+      "problemMatcher": [],
+      "detail": "跑全部主机端单元测试（不接板）"
+    },
+    {
+      "label": "编译全部（三套）",
+      "type": "shell",
+      "command": "${workspaceFolder}/tools/build_all.bat",
+      "group": "build",
+      "problemMatcher": [],
+      "detail": "依次编译 ESP32 / STM32 / Arduino 三套，产物落 release/"
+    }
+  ]
+}

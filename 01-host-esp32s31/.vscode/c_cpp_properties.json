@@ -1,0 +1,37 @@
+{
+  "configurations": [
+    {
+      "name": "ESP32-S31 (IDF)",
+      "includePath": [
+        "${workspaceFolder}/../00-shared/include",
+        "${workspaceFolder}/main",
+        "${workspaceFolder}/main/link",
+        "${workspaceFolder}/main/thermal",
+        "${workspaceFolder}/main/judge",
+        "${workspaceFolder}/main/protect",
+        "${workspaceFolder}/main/audio",
+        "${workspaceFolder}/main/recog",
+        "${workspaceFolder}/main/app",
+        "${workspaceFolder}/main/boards/cb_v1_1",
+        "${env:IDF_PATH}/components/**"
+      ],
+      "defines": [
+        "ESP_PLATFORM",
+        "CONFIG_IDF_TARGET_ESP32S31",
+        "BOARD_PINS_NEED_DRIVERS"
+      ],
+      "compilerPath": "C:/Espressif/tools/riscv32-esp-elf/esp-15.2.0_20251204/riscv32-esp-elf/bin/riscv32-esp-elf-gcc.exe",
+      "cStandard": "gnu23",
+      "cppStandard": "gnu++26",
+      "intelliSenseMode": "linux-gcc-riscv64",
+      "browse": {
+        "path": [
+          "${workspaceFolder}/main",
+          "${workspaceFolder}/../00-shared/include"
+        ],
+        "limitSymbolsToIncludedHeaders": true
+      }
+    }
+  ],
+  "version": 4
+}

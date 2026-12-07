@@ -1,32 +1,92 @@
-﻿=== 模块 13 协议层自测（mock 设备）===
-  [PASS] 自动配置调用 thermal_init
-  [PASS] 自动配置调用 get_thermal_cfg
-  [PASS] 热成像配置返回 fps_x10=150
-  [PASS] 13 条命令词映射到 13 个 cmd 名
-  [PASS] 闭合继电器 -> arm
-  [PASS] 关闭装置 -> shutdown
-  [PASS] 停止 -> stop
-  [PASS] 闭合继电器需要二次确认
-  [PASS] 二次确认前继电器未闭合
-  [PASS] 确认后继电器闭合
-  [PASS] 确认后进入 MONITOR
-  [PASS] 锁定态闭合被拒绝
-  [PASS] 复位后 locked=0
-  [PASS] 复位后进入 WAIT_ARM（§11.2 B1）
-  [PASS] ≥70℃ 拒闭
-  [PASS] 客户端本地拦截非 WAIT_ARM 的 FFC
-  [PASS] 设备侧亦拒绝 MONITOR 中的 thermal_calib
-  [PASS] WAIT_ARM 中 FFC 成功
-  [PASS] 状态面板 state
-  [PASS] 状态面板 t_max
-  [PASS] get_log 返回日志数组
-  [PASS] 日志含 seq 字段
-  [PASS] set_threshold 生效
-  [PASS] set_cmdword 生效
-  [PASS] config_wifi 生效
-  [PASS] export_cfg 返回配置
-  [PASS] 收到 alarm 事件
-  [PASS] alarm 含元位号
-  [PASS] 请求超时被 reject
-  [PASS] 未连接时调用报错
-=== 通过 30 / 失败 0 ===
+=== 提示词16 §8.4 检验网站编解码自测（Node）===
+1. CRC16-CCITT 标准向量
+   crc16("123456789") = 0x29B1 (expect 0x29B1)
+  [PASS] CRC known vector == 0x29B1
+2. packFrame + FrameReader 往返（各类型）
+  [PASS] thermal frame length = 9607 B
+  [PASS] thermal 解析出 1 帧
+  [PASS] thermal type 正确
+  [PASS] thermal payload 长度正确
+  [PASS] thermal payload 内容一致
+  [PASS] status frame length = 15 B
+  [PASS] status 解析出 1 帧
+  [PASS] status type 正确
+  [PASS] status payload 长度正确
+  [PASS] status payload 内容一致
+  [PASS] cmd frame length = 11 B
+  [PASS] cmd 解析出 1 帧
+  [PASS] cmd type 正确
+  [PASS] cmd payload 长度正确
+  [PASS] cmd payload 内容一致
+  [PASS] ack frame length = 10 B
+  [PASS] ack 解析出 1 帧
+  [PASS] ack type 正确
+  [PASS] ack payload 长度正确
+  [PASS] ack payload 内容一致
+  [PASS] visible frame length = 38407 B
+  [PASS] visible 解析出 1 帧
+  [PASS] visible type 正确
+  [PASS] visible payload 长度正确
+  [PASS] visible payload 内容一致
+3. CRC 错帧被拒并计数
+   frames=0 crcErrors=1
+  [PASS] CRC 错帧不产生有效帧
+  [PASS] CRC 错计数 >= 1
+4. 超长帧被拒并计数
+   frames=0 badLen=1
+  [PASS] 超长帧不产生有效帧
+  [PASS] badLen 计数 >= 1
+5. 两帧粘连一次喂入
+   fed 22 B -> 2 frames
+  [PASS] 两帧粘连 -> 解析出 2 帧
+6. 半帧分两次喂入
+   前半 5 B -> 0 帧；补入后 -> 1 帧
+  [PASS] 前半帧不出帧
+  [PASS] 补入后半帧 -> 1 帧
+7. 半帧超时丢弃
+   超时前 pending=4, partialTimeouts=1
+  [PASS] 超时后半帧被计数丢弃
+  [PASS] 丢弃后不产生有效帧
+8. 文本日志与二进制帧混流分流
+   frames=1 logs=["[esp32 12:00:01.123] boot ok","[esp32 12:00:02.456] link up"]
+  [PASS] 混流中解析出 1 个二进制帧
+  [PASS] 混流中解析出 2 条日志行
+  [PASS] 日志行内容正确
+9. 状态帧 t_max float 往返
+  [PASS] 状态帧解析出 1 帧
+   state=5 tMax=73.50 station=2 relay=1 motorPwr=1
+  [PASS] state == 5 (MONITOR)
+  [PASS] tMax == 73.5
+  [PASS] station == 2
+  [PASS] relay == 1
+  [PASS] motorPwr == 1
+10. 命令帧符号扩展（arg 为负）+ ack 往返
+  [PASS] 命令帧解析出 1 帧
+   cmd=12(ESTOP) arg=-1234 seq=77
+  [PASS] cmd == 12 (ESTOP)
+  [PASS] arg 符号扩展正确 == -1234
+  [PASS] seq == 77
+  [PASS] ack 帧解析出 1 帧
+  [PASS] ackType == CMD
+  [PASS] ack seq == 77
+  [PASS] ack ok == 1
+11. RGB565 小端解码
+   px[0]=0xf800 px[1]=0x7e0
+  [PASS] 像素数 == 2
+  [PASS] px[0] == 0xF800 (红)
+  [PASS] px[1] == 0x07E0 (绿)
+12. 契约常量与 link_proto.h 一致
+  [PASS] MAGIC0 == 0xA5
+  [PASS] MAGIC1 == 0x5A
+  [PASS] HEADER_BYTES == 5
+  [PASS] OVERHEAD_BYTES == 7
+  [PASS] MAX_PAYLOAD == 40000
+  [PASS] THERMAL_BYTES == 9600
+  [PASS] VISIBLE_BYTES == 38400
+  [PASS] STATUS_BYTES == 8
+  [PASS] CMD_BYTES == 4
+  [PASS] ACK_BYTES == 3
+  [PASS] CRC16_POLY == 0x1021
+  [PASS] CRC16_INIT == 0xFFFF
+
+=== 通过 67 / 失败 0 ===

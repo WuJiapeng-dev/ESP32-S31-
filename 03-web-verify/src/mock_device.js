@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file mock_device.js
  * @brief 模块 13 · Mock 设备（WS 服务 + 无头协议自测）
  *
@@ -350,9 +350,154 @@ async function runSelftest() {
 }
 
 /* ===================================================================== */
-/* 2. WS 服务（网站直连联调用）                                           */
+/* 2. WS 服务（网站直连联调用）—— 支持演示模式（发假画面帧，§8.4）          */
 /* ===================================================================== */
-function startWsService(port) {
+
+/**
+ * 生成一帧假热像（80×60 RGB565，渐变 + 移动热点）
+ * @param {number} t 时间（ms），用于驱动动画
+ * @returns {Uint8Array} 9600 B 载荷
+ */
+function makeFakeThermal(t) {
+  const W = 80, H = 60;
+  const buf = new Uint8Array(W * H * 2);
+  /* 热点中心随时间画圆 */
+  const cx = 40 + 20 * Math.cos(t / 1500);
+  const cy = 30 + 12 * Math.sin(t / 1200);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      /* 热点温度 90 度半径扩散 */
+      let temp = 25 + 75 * Math.exp(-(d * d) / 200);
+      temp += 3 * Math.sin((x + t / 200) / 5) * Math.cos((y + t / 300) / 4);
+      /* 温度 → 伪彩 RGB565（铁红近似） */
+      const lvl = Math.max(0, Math.min(255, Math.round((temp - 20) * 255 / 100)));
+      let r, g, b;
+      if (lvl < 64) { r = lvl * 2; g = 0; b = lvl * 4 + 32; }
+      else if (lvl < 128) { r = 128 + (lvl - 64) * 2; g = (lvl - 64) * 4; b = 0; }
+      else if (lvl < 192) { r = 255; g = 256 + (lvl - 128) * 3; b = 0; }
+      else { r = 255; g = 255; b = (lvl - 192) * 4; }
+      r = Math.min(255, r); g = Math.min(255, g); b = Math.min(255, b);
+      /* 打包 RGB565 小端 */
+      const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+      const o = (y * W + x) * 2;
+      buf[o] = v & 0xFF;
+      buf[o + 1] = (v >> 8) & 0xFF;
+    }
+  }
+  return buf;
+}
+
+/**
+ * 生成一帧假可见光（160×120 RGB565，彩条 + 移动方块，验证画面在动）
+ * @param {number} t
+ * @returns {Uint8Array} 38400 B
+ */
+function makeFakeVisible(t) {
+  const W = 160, H = 120;
+  const buf = new Uint8Array(W * H * 2);
+  /* 8 条标准彩条 */
+  const bars = [
+    [255, 255, 255], [255, 255, 0], [0, 255, 255], [0, 255, 0],
+    [255, 0, 255], [255, 0, 0], [0, 0, 255], [0, 0, 0],
+  ];
+  const boxX = Math.round((W - 24) * (0.5 + 0.5 * Math.sin(t / 900)));
+  const boxY = Math.round((H - 24) * (0.5 + 0.5 * Math.cos(t / 1300)));
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let r, g, b;
+      if (x >= boxX && x < boxX + 24 && y >= boxY && y < boxY + 24) {
+        /* 移动方块：橙黄，明显可见 */
+        r = 255; g = 140; b = 0;
+      } else {
+        const bar = Math.min(7, Math.floor(x * 8 / W));
+        [r, g, b] = bars[bar];
+        /* 加一点噪点，避免纯色看起来像静止 */
+        const n = ((x * 7 + y * 13 + Math.floor(t / 100)) % 9) - 4;
+        r = Math.max(0, Math.min(255, r + n));
+        g = Math.max(0, Math.min(255, g + n));
+        b = Math.max(0, Math.min(255, b + n));
+      }
+      const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+      const o = (y * W + x) * 2;
+      buf[o] = v & 0xFF;
+      buf[o + 1] = (v >> 8) & 0xFF;
+    }
+  }
+  return buf;
+}
+
+/**
+ * 生成一个状态帧载荷（8 B）
+ * @param {number} t
+ * @returns {Uint8Array}
+ */
+function makeFakeStatus(t) {
+  const p = new Uint8Array(8);
+  const dv = new DataView(p.buffer);
+  /* 状态在 IDLE/WAIT_ARM/MONITOR 间缓慢循环，便于观察状态条变化 */
+  const states = [0, 4, 5];
+  p[0] = states[Math.floor(t / 5000) % 3];
+  dv.setFloat32(1, 25 + 60 * Math.sin(t / 4000), true);
+  p[5] = 1 + (Math.floor(t / 8000) % 3);
+  p[6] = (Math.floor(t / 5000) % 2);
+  p[7] = 1;
+  return p;
+}
+
+/**
+ * 启动录制：周期性沿 WS 发送假画面帧
+ * @param {WebSocket} ws
+ * @returns {object} 定时器句柄
+ */
+function startDemoLoop(ws) {
+  const { packFrame, LINK } = require(path.join(__dirname, 'frames.js'));
+  let thermalTimer = null;
+  let visibleTimer = null;
+  let statusTimer = null;
+
+  /* 热像 10 fps（假数据，避免压满） */
+  thermalTimer = setInterval(() => {
+    if (ws.readyState !== 1) return;
+    try {
+      const pl = makeFakeThermal(Date.now());
+      ws.send(packFrame(LINK.TYPE_THERMAL, pl));
+    } catch (e) { /* 忽略 */ }
+  }, 100);
+
+  /* 可见光 3 fps（§8.7 并发红线：与热像同开时 ≤5 fps） */
+  visibleTimer = setInterval(() => {
+    if (ws.readyState !== 1) return;
+    try {
+      const pl = makeFakeVisible(Date.now());
+      ws.send(packFrame(LINK.TYPE_VISIBLE, pl));
+    } catch (e) { /* 忽略 */ }
+  }, 333);
+
+  /* 状态 1 Hz */
+  statusTimer = setInterval(() => {
+    if (ws.readyState !== 1) return;
+    try {
+      const pl = makeFakeStatus(Date.now());
+      ws.send(packFrame(LINK.TYPE_STATUS, pl));
+    } catch (e) { /* 忽略 */ }
+  }, 1000);
+
+  return {
+    stop() {
+      clearInterval(thermalTimer);
+      clearInterval(visibleTimer);
+      clearInterval(statusTimer);
+    },
+  };
+}
+
+/**
+ * 启动 WS 服务
+ * @param {number} port
+ * @param {boolean} [demo] 是否默认开启演示帧
+ */
+function startWsService(port, demo) {
   let WebSocketServer;
   try {
     WebSocketServer = require('ws').WebSocketServer;
@@ -362,12 +507,27 @@ function startWsService(port) {
   }
   const wss = new WebSocketServer({ port });
   console.log(`[mock] 设备 WS 服务已启动: ws://127.0.0.1:${port}`);
+  if (demo) {
+    console.log('[mock] 演示模式：连接后自动推送假热像/可见光/状态帧');
+  } else {
+    console.log('[mock] 纯协议模式：不推画面（加 --demo 可开启演示帧）');
+  }
+
   wss.on('connection', (ws) => {
     const dev = new MockDevice();
     console.log('[mock] 客户端已连接');
+
+    let demoHandle = null;
+    if (demo) {
+      demoHandle = startDemoLoop(ws);
+    }
+
     const timer = setInterval(() => {
-      if (ws.readyState === 1) ws.send(JSON.stringify(dev.statusPayload()));
+      if (ws.readyState === 1 && !demo) {
+        ws.send(JSON.stringify(dev.statusPayload()));
+      }
     }, 1000);
+
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(raw.toString()); } catch (e) { return; }
@@ -378,7 +538,12 @@ function startWsService(port) {
       r.pushes.forEach((p) => ws.send(JSON.stringify(p)));
       if (!r.ack.ok) console.log(`[mock] ${msg.cmd} seq=${msg.seq} 拒绝: ${r.reason}`);
     });
-    ws.on('close', () => { clearInterval(timer); console.log('[mock] 客户端断开'); });
+
+    ws.on('close', () => {
+      clearInterval(timer);
+      if (demoHandle) demoHandle.stop();
+      console.log('[mock] 客户端断开');
+    });
   });
 }
 
@@ -390,8 +555,13 @@ if (require.main === module) {
   } else {
     const i = args.indexOf('--ws');
     const port = i >= 0 ? parseInt(args[i + 1], 10) : 8080;
-    startWsService(port);
+    /* --demo：连接后自动推送假热像/可见光/状态帧（§8.4 演示模式） */
+    const demo = args.includes('--demo');
+    startWsService(port, demo);
   }
 }
 
-module.exports = { MockDevice, runSelftest };
+module.exports = {
+  MockDevice, runSelftest, startWsService,
+  makeFakeThermal, makeFakeVisible, makeFakeStatus, startDemoLoop,
+};

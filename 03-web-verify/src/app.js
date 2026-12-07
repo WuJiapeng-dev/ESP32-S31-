@@ -496,5 +496,202 @@ $('#btnExportReportMd').onclick = () => {
   download(`inspection-report-${Date.now()}.md`, md, 'text/markdown');
 };
 
+/* ===================================================================== */
+/* 11. 画面页签（提示词16 §8：热像 + 可见光同屏 + 状态条 + 计数）           */
+/*                                                                        */
+/* 数据来源：同一个 reader 会同时吐文本日志与二进制帧（§8.3-1）            */
+/*   热像 0x01 9600 B / 可见光 0x05 38400 B / 状态 0x02 8 B                */
+/* 渲染：rAF 统一绘制，只保留最新一帧，UI 跟不上就丢帧（§8.3-4）           */
+/* ===================================================================== */
+let screenInited = false;
+let frameReader = null;
+let viewThermal = null;
+let viewVisible = null;
+let statusBar = null;
+let statsCounter = null;
+let latestStatus = null;
+let visibleOn = false;
+let screenCmdSeq = 0;
+
+/* 阈值从固件常量读一处（§8.3-5）：
+ * 默认值与 00-shared/include/contract.h 一致；设备连上后可用 get_thermal_cfg 覆盖。 */
+const THRESHOLDS_DEFAULT = { warn: 70, cut: 90 };
+
+function initScreen() {
+  if (screenInited) {
+    return;
+  }
+  const cvT = $('#cvThermal');
+  const cvV = $('#cvVisible');
+  if (!cvT || !cvV) {
+    return;   /* 页面未加载画面页签 */
+  }
+  screenInited = true;
+
+  /* 帧率 / 丢帧 / CRC 计数 */
+  viewThermal = new RENDER.CanvasView(cvT, 80, 60, true);
+  viewVisible = new RENDER.CanvasView(cvV, 160, 120, true);
+  viewThermal.clear();
+  viewVisible.clear();
+
+  statusBar = new RENDER.StatusBar({
+    root: $('#panel-screen'),
+    els: {
+      state: $('#scr-state'),
+      tmax: $('#scr-tmax'),
+      station: $('#scr-station'),
+      relay: $('#scr-relay'),
+      motor: $('#scr-motor'),
+    },
+    thresholds: THRESHOLDS_DEFAULT,
+  });
+
+  statsCounter = new RENDER.StatsCounter({
+    fps: $('#scr-fps'),
+    thermal: $('#scr-thermal-count'),
+    visible: $('#scr-visible-count'),
+    dropped: $('#scr-dropped'),
+    crc: $('#scr-crc'),
+  });
+
+  /* 帧解析器：把二进制帧分流出来 */
+  frameReader = new FRAMES.FrameReader({
+    onFrame: (f) => {
+      switch (f.type) {
+        case FRAMES.LINK.TYPE_THERMAL:
+          if (f.len === FRAMES.LINK.THERMAL_BYTES) {
+            viewThermal.submit(FRAMES.decodeRgb565(f.payload));
+            statsCounter.update(frameReader.stats, viewThermal, viewVisible);
+          }
+          break;
+        case FRAMES.LINK.TYPE_VISIBLE:
+          if (f.len === FRAMES.LINK.VISIBLE_BYTES) {
+            viewVisible.submit(FRAMES.decodeRgb565(f.payload));
+            /* 收到可见光即认为画面已打开 */
+            visibleOn = true;
+            setScreenStatus('可见光画面接收中');
+          }
+          break;
+        case FRAMES.LINK.TYPE_STATUS:
+          if (f.len === FRAMES.LINK.STATUS_BYTES) {
+            const st = FRAMES.decodeStatus(f.payload);
+            latestStatus = st;
+            statusBar.update(st);
+          }
+          break;
+        case FRAMES.LINK.TYPE_ACK:
+          if (f.len === FRAMES.LINK.ACK_BYTES) {
+            const a = FRAMES.decodeAck(f.payload);
+            setScreenStatus(a.ok ? ('命令已确认 seq=' + a.seq) : ('命令被拒绝 seq=' + a.seq));
+          }
+          break;
+        default:
+          break;
+      }
+    },
+    onLogLine: (line) => {
+      /* 二进制流里夹带的文本 -> 追加到双串口面板（§8.3-1） */
+      if (serial && serial.lines && serial.lines.esp32) {
+        serialAppend('esp32', line);
+      }
+    },
+  });
+
+  /* rAF 统一绘制（§8.3-4） */
+  function rafLoop() {
+    /* 页面切到后台暂停渲染，切回来只补最新一帧（§8.7） */
+    if (!document.hidden) {
+      viewThermal.draw();
+      viewVisible.draw();
+    }
+    requestAnimationFrame(rafLoop);
+  }
+  requestAnimationFrame(rafLoop);
+
+  /* 命令面板（§8.3-6：pending / ack / 失败三态） */
+  $('#scr-btnCapture').onclick = () => sendScreenCmd(FRAMES.LINK.TYPE_CMD, 0, 0, '拍照');
+  $('#scr-btnToggleVis').onclick = () => sendScreenCmd(FRAMES.LINK.TYPE_CMD, 0, 0, '切换可见光');
+  $('#scr-btnPwrCut').onclick = () => sendScreenCmd(FRAMES.LINK.TYPE_CMD, 8, 0, '断电(STOP)');
+}
+
+function setScreenStatus(text) {
+  const el = $('#scr-cmdStatus');
+  if (el) {
+    el.textContent = text;
+  }
+}
+
+/**
+ * 发一条命令帧（0x03，带 seq，200ms 超时重发 ×3）
+ * 注意：本轮设备侧没有 WS 服务（§8.6），此路径主要给演示/未来用。
+ */
+function sendScreenCmd(type, cmd, arg, label) {
+  initScreen();
+  if (!client.transport || !client.transport.isConnected || !client.transport.isConnected()) {
+    setScreenStatus(label + '：未连接');
+    return;
+  }
+  screenCmdSeq = (screenCmdSeq % 255) + 1;
+  const frame = FRAMES.packCmd(cmd, arg, screenCmdSeq);
+  setScreenStatus(label + '：发送中… seq=' + screenCmdSeq);
+
+  let attempts = 0;
+  const sendOnce = () => {
+    attempts++;
+    try {
+      if (client.transport.send instanceof Function) {
+        /* WebSerial / WS 均可直接写二进制 */
+        client.transport.send(frame);
+      } else if (client.transport.ws && client.transport.ws.readyState === 1) {
+        client.transport.ws.send(frame);
+      }
+    } catch (e) {
+      setScreenStatus(label + '：发送失败 ' + e.message);
+      return;
+    }
+    if (attempts < 3) {
+      setTimeout(() => {
+        /* 若期间收到 ack 就不重发（由 onFrame 更新状态文本） */
+        if ($('#scr-cmdStatus').textContent.indexOf('已确认') < 0 &&
+            $('#scr-cmdStatus').textContent.indexOf('被拒绝') < 0) {
+          sendOnce();
+        }
+      }, 200);
+    } else {
+      setScreenStatus(label + '：重发 3 次仍未确认');
+    }
+  };
+  sendOnce();
+}
+
+/* WebSocket 的二进制帧不走 JSON 解析，由 protocol.js 以 'binary' 事件抛出，
+ * 这里接到 frames.js 的 FrameReader（§8.3-1 一个 reader 分流） */
+client.on('binary', (u8) => {
+  feedScreenBytes(u8);
+});
+
+/* 设备连接后：把帧解析器清空，避免残留半帧 */
+client.on('connected', () => {
+  if (frameReader) {
+    frameReader.reset();
+  }
+});
+
+/* 把收到的原始字节交给 frameReader（由各传输层调用） */
+function feedScreenBytes(uint8) {
+  if (!screenInited) {
+    initScreen();
+  }
+  if (frameReader) {
+    frameReader.feed(uint8);
+  }
+}
+
+/* WebSocket 的二进制帧不走 JSON 解析，需单独挂载 */
+document.addEventListener('DOMContentLoaded', () => {
+  initScreen();
+});
+
 /* 初始日志 */
-protoLog('info', '检验台已就绪。默认 WebSocket；若无设备，可运行 `node src/mock_device.js --ws 8080` 后连 ws://127.0.0.1:8080');
+protoLog('info', '检验台已就绪。默认 WebSocket；若无设备，可运行 `node src/mock_device.js --ws 8080 --demo` 后连 ws://127.0.0.1:8080（--demo 会自动推送演示画面）');
+protoLog('info', '画面页签：热像 0x01 (9600 B) + 可见光 0x05 (38400 B) + 状态 0x02；详见 README_13.md');

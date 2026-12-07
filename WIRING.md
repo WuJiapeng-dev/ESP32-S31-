@@ -16,7 +16,7 @@
 | **共地** | S31 / F103 / 各模块 **必须共地**，否则电平无效。 |
 | **5V 与 3.3V 严禁接错** | 只有继电器模块挂 5V；ILI9341、F103、TB6612 逻辑侧均为 **3.3V**。**ILI9341 VCC 禁接 5V**。 |
 | **S31 不可用引脚** | `IO16 / IO17 / IO18` 芯片 NC，**任何一个都不要接**。 |
-| **S31 被板载占用的 P1 引脚** | P1 的 `IO46/IO54/IO55/IO56/IO57/IO42` 已给板载 DVP 用，P1 上不可再复用。 |
+| **S31 板载 DVP 座（已空置）** | 提示词16 起摄像头改走 **P1 外露排针**，板载 DVP 18pin 座整座空置、不得再用；P1 上 IO46/IO54/IO55/IO56/IO57/IO42 **现已用于外接摄像头**（详见 §5.6）。 |
 | **供电** | 一期只有 COM USB-C 一条 5V（SYS_5V）。**不接电池、不做额外供电**。 |
 
 ## 0.2 第一步：上电骨架（做好这一步，S31 就能跑起来自检）
@@ -135,19 +135,20 @@
 | --- | --- | --- | --- |
 | 13 | IO38 | → F103 PA10 (USART1_RX) | UART1 TX，4.5Mbps 8N1 |
 | 5 | IO13 | ← F103 PA9 (USART1_TX) | UART1 RX，**装 10K 上拉到 3.3V** |
-| 3 | IO12 | 总负载监督/深睡指示 | 深睡前发 cmd 断负载 |
-| 1 / 2 / 4 / 7 / 14 / 12 | IO9 / IO8 / IO15 / IO19 / IO37 / IO39 | 备用 | 一期不接 |
-| 6 | IO18 | **空脚** | 芯片 NC，不可用 |
-| 8/9/10/11/15/16 | IO46/54/55/56/57/42 | 已被板载 DVP 占用 | P1 上不可再用 |
+| 3 | IO12 | → 摄像头 **D3** | 提示词16：原深睡语义已移交 F103（`CMD_PWR_CUT`） |
+| 1 / 2 / 4 / 7 / 12 | IO9 / IO8 / IO15 / IO19 / IO39 | → 摄像头 D2/D1/D4/D6/SCL | 走 GPIO matrix |
+| 6 | IO18 | → 摄像头 **D5** | **§3.1 实测 PASS**（原"芯片 NC 不可用"作废） |
+| 8/9/10/11/15/16 | IO46/54/55/56/57/42 | → 摄像头 D0/PCLK/SDA/VSYNC/HREF/D7 | 提示词16 起接外置模组 |
+| 14 | IO37 | **空余** | 本轮不用（原 D5 退路，IO18 实测通过后释放） |
 | 17 / 20 | GND | 共地 | 与 F103/模块共地 |
-| 18 / 19 | 3.3V | 供 F103/屏 | ≥500mA |
+| 18 / 19 | 3.3V | 供 F103/屏/摄像头 | ≥500mA |
 
 ### 1.2 板载座（不占 P1）
 | 座 | 信号 → GPIO |
 | --- | --- |
 | DVP 18pin（OV2640） | SDA=IO0、SCL=IO1、D0–D7=IO46–53、PCLK=IO54、VSYNC=IO56、HSYNC=IO57、PWDN=IO42、RESET=IO60（与 LCD_RST 同网络）、LED_EN 悬空 |
 | TF 槽（32GB FAT32） | SDMMC 4-bit：D0=IO22、D1=IO23、D2=IO20、D3=IO21、CLK=IO24、CMD=IO25；CD 接地无检测 |
-| 音频 | ES8389 I2C=IO0/IO1（与 SCCB 共用总线）；I2S 板载固定；PA_CTRL=IO7 同使能 U4/U5；SPKL/SPKR 双座同发单声道，单喇叭插任一座 |
+| 音频 | ES8389 I2C=IO0/IO1（提示词16 起 **SCCB 已迁走，IO0/IO1 仅给音频**）；I2S 板载固定；PA_CTRL=IO7 同使能 U4/U5；SPKL/SPKR 双座同发单声道，单喇叭插任一座 |
 | USB-A | MAG160Core（供电+数据） |
 | COM USB-C | 整机 5V（SYS_5V）单路供电 |
 
@@ -255,17 +256,85 @@
 
 - **本模块未改动 §17 落值（无偏差）**；实测日志：`audio ready: 16k/16bit/stereo L=R, PA_CTRL=IO7, mic_present=0`、`i2s bytes written=28672`。
 - 交付说明：`01-host-esp32s31/main/audio/README_04.md`。
-### 5.6 模块 01 · 3.1 OV2640 识别（板载 DVP 18pin 座，不占 P1，Final-2026-12-05）
+### 5.6 模块 01 · 3.1 OV2640/OV5640 识别（**P1 外露排针外接**，提示词16 迁移，Final-2026-12-07）
 
-| 信号 | S31 引脚 | 备注 |
-| --- | --- | --- |
-| SCCB SDA / SCL | **IO0 / IO1** | 与 ES8389 I2C **共用总线**（地址不同不冲突） |
-| D0–D7 | **IO46–IO53** | 8 位并口数据 |
-| PCLK | **IO54** | 像素时钟 |
-| VSYNC / HSYNC | **IO56 / IO57** | 场/行同步 |
-| PWDN | **IO42** | 掉电控制 |
-| RESET | **IO60** | 与 LCD_RST 同网络 |
-| LED_EN | 悬空 | R45 NC |
+> **变更要点**：摄像头从板载 DVP 18pin 座迁到 **P1 外露排针**。
+> **触摸 FPC 必须物理拔掉**（IO39=TP_RST、IO55=TP_INT 被 SCCB 占用）。
+> 板载 DVP 座整座空置，不得再用。
 
-- **本模块未改动 §17 落值（无偏差）**；交付为地图契约 / 原子存储 / 识别流程层（纯逻辑 + HAL 抽象）。
-- 交付说明：`01-host-esp32s31/main/recog/README_01.md`。
+| 信号 | S31 GPIO | P1 脚 | 模块丝印 | 电气 / 备注 |
+| --- | --- | --- | --- | --- |
+| CAM SCL | **IO39** | 12 | SIOC | 板上 TP_RST 网络，已有 10K 上拉；**触摸 FPC 必须拔** |
+| CAM SDA | **IO55** | 10 | SIOD | 板上 TP_INT 网络，已有 10K 上拉；同上 |
+| CAM D0 | **IO46** | 8 | D0 | ADC1_CH2_N，普通 IO，非 strapping，无需上下拉 |
+| CAM D1 | **IO8** | 2 | D1 | 属 RGB LCD DB0 组，走 GPIO matrix |
+| CAM D2 | **IO9** | 1 | D2 | 同上 |
+| CAM D3 | **IO12** | 3 | D3 | 原深睡控制，本轮释放给摄像头 |
+| CAM D4 | **IO15** | 4 | D4 | 同上组 |
+| CAM D5 | **IO18** | 6 | D5 | **§3.1 实测 PASS**，用首选 IO18（不走退路 IO37） |
+| CAM D6 | **IO19** | 7 | D6 | 同上组 |
+| CAM D7 | **IO42** | 11 | D7 | 原 DVP_PWDN；板上 10K 下拉可被推挽覆盖 |
+| CAM PCLK | **IO54** | 9 | PCLK | 芯片 DVP 推荐 PCLK |
+| CAM VSYNC | **IO56** | 16 | VSYNC | 芯片推荐脚 |
+| CAM HREF | **IO57** | 15 | HREF | 芯片推荐脚（即 DE） |
+| — | IO38 / IO13 | 13 / 5 | — | **UART，不动** |
+| 电源 | 3.3V | 18 / 19 | VCC | 禁止 5V |
+| 地 | GND | 17 / 20 | GND | 必须共地 |
+| PWDN | 不接 | — | PWDN | **直接接 GND**（模组常开） |
+| RST | 不接 | — | RST | **外部 10K 上拉到 3.3V** |
+| XCLK | 不接 | — | XCLK | 模组自带 24MHz 晶振，悬空 |
+| FLASH | 不接 | — | — | — |
+
+### 5.6.1 引脚账结论（提示词16 §3.4）
+
+**P1 口径**：20 孔 = 16 个 GPIO（1–16 脚）+ 4 个电源孔（17 GND / 18 3.3V / 19 3.3V / 20 GND）。不要拿 20 减。
+
+| P1 脚 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GPIO | IO9 | IO8 | IO12 | IO15 | IO13 | IO18 | IO19 | IO46 | IO54 | IO55 |
+| 用途 | D2 | D1 | D3 | D4 | **UART RX** | D5 | D6 | D0 | PCLK | SDA |
+
+| P1 脚 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GPIO | IO42 | IO39 | IO38 | IO37 | IO57 | IO56 | GND | 3.3V | 3.3V | GND |
+| 用途 | D7 | SCL | **UART TX** | **空余** | HREF | VSYNC | 电源 | 电源 | 电源 | 电源 |
+
+**占用统计**：
+- 摄像头：13 根（SCL/SDA/D0–D7/PCLK/VSYNC/HREF）
+- UART：2 根（IO38/IO13）
+- 空余：**1 根（IO37，P1 第 14 脚）** —— 本轮不用，作机动
+- 电源孔：4 个（非 GPIO）
+
+**实测证据**（`docs/evidence/16/p1-selftest.log`）：
+```
+PASS P1.1 IO9 … PASS P1.16 IO56
+SUMMARY: 16 pins tested, 0 total failures
+RESULT=ALL_PASS
+P1_6_IO18=PASS -> CAM D5 用 IO18 (P1.6)
+```
+
+**DVP matrix 可行性**（`docs/evidence/16/dvp-matrix.log`）：
+```
+matrix-probe D0..D7/PCLK/VSYNC/HREF 共 11 脚 -> 全部 OK
+esp_cam_new_dvp_ctlr -> ESP_OK
+VERDICT=MATRIX_OK
+```
+
+**偏差记录**：
+1. **IO12 改派**：原「深睡/总负载监督」语义移交 F103（经 `CMD_PWR_CUT`），IO12 给摄像头 D3。
+2. **IO18 可用**：原 `BOARD_IO18_NC` 是板级未引出的经验值；实测 P1 第 6 脚可翻转，故启用。
+3. **IO37 未用**：原计划作为 D5 退路，因 IO18 实测通过而未启用。
+4. **XCLK 悬空**：模组自带 24MHz 晶振（§3.3），S31 不输出 XCLK。待接模组后由门禁 K 最终确认。
+5. **SCCB 不再与音频共用**：原 SCCB=IO0/IO1 与 ES8389 I2C 共用；现 SCCB 改到 IO39/IO55，**IO0/IO1 仅给音频 I2C**。
+6. **位 bang 退路 READY 脚**：`BOARD_BB_READY_GPIO` 从 IO12 改为 IO37（IO12 已给 D3）。
+
+**接线操作顺序**：
+1. **先拔触摸 FPC**（否则 SCCB 与触摸芯片抢线）
+2. 按上表接 13 根信号线到 P1
+3. 模块 3.3V 接 P1 18/19，GND 接 P1 17/20
+4. PWDN 接 GND，RST 经 10K 上拉到 3.3V，XCLK 悬空
+5. 上电后串口应看到 `camera PID=0x2640`（或 0x5640）
+
+- 驱动代码：`main/recog/cam_sccb.c`（SCCB 位 bang）、`cam_dvp.c`（DVP + PID 自适应）、`cam_service.c`
+- 交付说明：`01-host-esp32s31/main/recog/README_01.md`
+- **门禁 K 待接板**：真实 PID 读取与 640×480 抓帧字节数需接模组后验证

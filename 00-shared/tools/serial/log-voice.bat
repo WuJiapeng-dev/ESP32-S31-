@@ -1,13 +1,35 @@
 @echo off
-rem Watch AI-dialogue output bytes/text (mic absent ok). Usage: log-voice.bat [COM5] [simCmdId]
-rem   log-voice.bat            -> auto-pick COM, filter voice tags
-rem   log-voice.bat COM5       -> fixed port
-rem   log-voice.bat COM5 7     -> also inject "sim 7" (run dialogue without mic)
+chcp 936 >nul
+rem Voice debug log: tag-filtered + outbound bytes hex + per-turn summary
+rem usage: log-voice.bat [COM5] [--sim <cmdId>]
 setlocal
 cd /d "%~dp0"
-set ARGS=
-if not "%~1"=="" set ARGS=%ARGS% --port %~1
-if not "%~2"=="" set ARGS=%ARGS% --send "sim %~2"
-python voice_probe.py --baud 115200 %ARGS%
+
+rem ---------- 选择带 pyserial 的 python ----------
+set PYBIN=
+if not "%SERIAL_PYTHON%"=="" if exist "%SERIAL_PYTHON%" set PYBIN=%SERIAL_PYTHON%
+if "%PYBIN%"=="" if exist "C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe" set PYBIN=C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe
+if "%PYBIN%"=="" (
+  for /f "delims=" %%P in ('where python 2^>nul') do (
+    "%%P" -c "import serial" >nul 2>&1 && set PYBIN=%%P
+    if not "!PYBIN!"=="" goto :got_py
+  )
+)
+:got_py
+if "%PYBIN%"=="" (
+  echo [错误] 找不到带 pyserial 的 python 解释器
+  echo.
+  echo   已尝试:
+  echo     1. 环境变量 SERIAL_PYTHON
+  echo     2. C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe
+  echo     3. 系统 PATH 中的 python
+  echo.
+  echo   怎么修（任选其一）:
+  echo     a^) set SERIAL_PYTHON=C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe
+  echo     b^) pip install pyserial
+  exit /b 1
+)
+
+"%PYBIN%" voice_probe.py %*
 if errorlevel 1 pause
 endlocal

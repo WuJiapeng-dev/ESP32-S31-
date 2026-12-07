@@ -1,43 +1,62 @@
-# build artifacts
+# ===================== 构建产物 =====================
 build/
 managed_components/
 dependencies.lock
 sdkconfig.old
-*.uvoptx
-*.uvguix.*
-Objects/
-Listings/
-Debug/
-Release/
-__pycache__/
-*.pyc
-node_modules/
-dist/
-.vscode/
-.idea/
-# office lock / backups
-~$*
-*.backup-*.docx
-# os
-Thumbs.db
-Desktop.ini
-# build staging (ASCII path copy, never committed)
 _build_check/
-logs/
-*.bin
-!docs/evidence/**/*.bin
-
-# host unit-test build outputs
 _host_build/
 
-# F103 build outputs
+# ===================== 工具链产物 =====================
+Objects/
+Listings/
+DebugConfig/
 *.o
 *.axf
-*.hex
 *.map
-
-# Keil build outputs (already covered partly above)
-Objects/
-DebugConfig/
-*.uvguix.*
 build_uv4.log
+*.uvoptx
+*.uvguix.*
+
+# ===================== Python =====================
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ===================== Node =====================
+node_modules/
+dist/
+
+# ===================== IDE（只忽略编译数据库，.vscode 三件套要提交）
+.vscode/compile_commands.json
+.vscode/ipch/
+.idea/
+
+# ===================== 临时/备份 =====================
+~$*
+*.backup-*.docx
+*.tmp
+logs/
+
+# ===================== 系统 =====================
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ===================== 根外目录 =====================
+MAG160/
+User_backup_*/
+
+# ===================== 二进制与日志（具体目录另行放行）=====================
+*.bin
+*.hex
+*.elf
+*.log
+
+# ---------- 放行需要提交的内容 ----------
+# 证据目录下的日志与 bin 都要提交
+!docs/evidence/**/*.log
+!docs/evidence/**/*.bin
+# 网站自测日志
+!03-web-verify/src/selftest.log
+# release 目录只提交 BUILD.md（二进制已被上面的 *.bin/*.hex 忽略）
+!release/BUILD.md

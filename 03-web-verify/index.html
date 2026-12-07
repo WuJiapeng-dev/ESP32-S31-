@@ -123,6 +123,7 @@
 
 <nav>
   <button class="active" data-tab="overview">总览</button>
+  <button data-tab="screen">画面</button>
   <button data-tab="commands">命令台</button>
   <button data-tab="thermal">热像</button>
   <button data-tab="logs">日志/快照</button>
@@ -188,6 +189,65 @@
     <h2>最近 ack</h2>
     <table><thead><tr><th>时间</th><th>cmd</th><th>seq</th><th>ok</th></tr></thead>
       <tbody id="ackBody"></tbody></table>
+  </div>
+</section>
+
+<!-- ================= 画面（提示词16 §8：热像 + 可见光同屏） ================= -->
+<section class="panel" id="panel-screen">
+  <div class="card">
+    <h2>实时画面（热像 0x01 / 可见光 0x05，同一个 reader 分流）</h2>
+    <div class="grid2">
+      <div>
+        <div class="muted" style="margin-bottom:6px">热像 80×60 → 320×240（0x01）</div>
+        <canvas id="cvThermal" width="320" height="240"
+                style="width:100%;max-width:520px;image-rendering:auto;background:#000;border-radius:6px;border:1px solid var(--line)"></canvas>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:6px">可见光 160×120 → 480×360（0x05）</div>
+        <canvas id="cvVisible" width="480" height="360"
+                style="width:100%;max-width:520px;image-rendering:auto;background:#000;border-radius:6px;border:1px solid var(--line)"></canvas>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:10px">
+      带宽账：链路 4.5 Mbps ≈ 562 kB/s；单帧可见光 38400 B ≈ 68 ms（理论上限 14 fps）；
+      与热像同开时一帧组 48000 B，实际封顶 10 fps 左右。
+      可见光同开时固件侧降到 ≤5 fps（§8.7 并发红线）。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>状态条（0x02 状态帧，1 Hz）</h2>
+    <div class="grid3">
+      <div class="stat"><div class="k">主状态</div><div class="v" id="scr-state">--</div></div>
+      <div class="stat"><div class="k">最高温</div><div class="v" id="scr-tmax">--</div></div>
+      <div class="stat"><div class="k">工位</div><div class="v" id="scr-station">--</div></div>
+      <div class="stat"><div class="k">继电器</div><div class="v" id="scr-relay">--</div></div>
+      <div class="stat"><div class="k">电机电源</div><div class="v" id="scr-motor">--</div></div>
+      <div class="stat"><div class="k">画面帧率</div><div class="v" id="scr-fps">0.0</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>计数（fps / 丢帧 / CRC 错，§8.3-4）</h2>
+    <div class="grid3">
+      <div class="stat"><div class="k">热像帧总数</div><div class="v" id="scr-thermal-count">0</div></div>
+      <div class="stat"><div class="k">可见光帧总数</div><div class="v" id="scr-visible-count">0</div></div>
+      <div class="stat"><div class="k">渲染丢帧</div><div class="v" id="scr-dropped">0</div></div>
+      <div class="stat"><div class="k">CRC 错</div><div class="v" id="scr-crc">0</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>命令面板（0x03 带 seq，200ms 超时重发 ×3）</h2>
+    <div class="row">
+      <button class="primary" id="scr-btnCapture">拍照（抓一帧可见光）</button>
+      <button id="scr-btnToggleVis">切换可见光</button>
+      <button class="danger" id="scr-btnPwrCut">断电（CMD_PWR_CUT）</button>
+      <span class="muted" id="scr-cmdStatus">就绪</span>
+    </div>
+    <p class="muted" style="margin-top:8px">
+      说明：按钮显示 pending / ack / 失败三态；没有设备时按钮会显示"未连接"。
+    </p>
   </div>
 </section>
 
@@ -311,6 +371,8 @@
 </div>
 
 <script src="src/protocol.js"></script>
+<script src="src/frames.js"></script>
+<script src="src/render.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

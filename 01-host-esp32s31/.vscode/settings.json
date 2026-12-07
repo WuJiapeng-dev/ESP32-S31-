@@ -1,0 +1,31 @@
+{
+  "files.encoding": "utf8",
+  "files.associations": {
+    "*.h": "c",
+    "sdkconfig.defaults": "properties"
+  },
+  "terminal.integrated.defaultProfile.windows": "PowerShell",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/.vscode/compile_commands.json",
+  "C_Cpp.intelliSenseEngineFallback": "enabled",
+  "search.exclude": {
+    "**/build/**": true,
+    "**/Objects/**": true,
+    "**/Listings/**": true,
+    "**/docs/word/**": true,
+    "**/release/**": true
+  },
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/*.pyc": true
+  },
+  "idf.port": "COM8",
+  "idf.flashType": "UART",
+  "idf.adapterTargetName": "esp32s31",
+  "idf.flashBaudRate": "460800",
+  "clangd.path": "C:\\Espressif\\tools\\esp-clangd\\esp-21.1.3_20260408\\esp-clangd\\bin\\clangd.exe",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=**",
+    "--compile-commands-dir=c:\\Users\\yyn\\Desktop\\电路板过热保护器\\01-host-esp32s31\\build"
+  ]
+}
