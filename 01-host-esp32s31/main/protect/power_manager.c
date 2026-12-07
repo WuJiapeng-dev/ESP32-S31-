@@ -7,12 +7,13 @@
  * 【引脚落值（§17 执行端移交 F103）】
  *   继电器 IN = F103 PB5（低吸合，上电默认断开）
  *   负载开关 EN = F103 PB6（高=通，上电默认断）
- *   S31 侧不直接驱动，仅保留 IO12 = 深睡/总负载监督
+ *   S31 侧不直接驱动任何执行端 GPIO
  *
  * 【关键契约数字（段首回锚）】
  *   继电器常开、上电断开；闭合需语音+二次确认；锁定态拒绝闭合（POWER_REJECTED_LOCKED）
  *   复位后 ≥70 ℃ 拒闭；报警锁定须复位；急停任何状态有效 → CUTOFF
- *   自关机顺序：先断被测板 → 再切电机 → IO12 断总负载 → deep sleep
+ *   自关机顺序：先断被测板 → 再切电机 → deep sleep（IO12 已改派摄像头 D3，
+ *     S31 不再持有总负载 GPIO —— 提示词16 §5.1）
  *   链路故障（无帧 >2 s）预防性断电，与超温同路径
  *
  * 【纯 C，无平台依赖（硬件通过 power_hal_t 注入），可主机/真机单测】
@@ -243,7 +244,14 @@ power_result_t power_apply(power_state_t *st, power_action_t act, bool confirmed
         return POWER_OK;
 
     case POWER_ACT_SHUTDOWN:
-        /* §3.4 / §3.5：危险指令须确认；顺序 = 断被测板 → 切电机 → IO12 → deep sleep */
+        /*
+         * §3.4 / §3.5 + 提示词16 §5.1：危险指令须确认。
+         * 自关机顺序（IO12 已改派摄像头 D3，S31 不再持有执行端 GPIO）：
+         *   1) 断被测板（继电器，经链路 CMD 给 F103 PB5）
+         *   2) 切电机负载（经链路 CMD 给 F103 PB6）
+         *   3) 等 ack（由 HAL 内部处理，超时 300ms 也继续，不卡关机路径）
+         *   4) esp_deep_sleep_start()（不带 GPIO hold —— 不能 Hold IO12）
+         */
         if (!confirmed) {
             return POWER_REJECTED_NO_CONFIRM;
         }
@@ -251,7 +259,7 @@ power_result_t power_apply(power_state_t *st, power_action_t act, bool confirmed
         st->relay_closed = 0U;
         st->motor_pwr_on = 0U;
         st->shutdown = 1U;
-        /* IO12 断总负载后进入 deep sleep（§17 一期自关机语义） */
+        /* 深睡由 HAL 注入实现（见 main.cpp / 单测），本函数不直接调 esp API */
         hw_deep_sleep();
         return POWER_OK;
 

@@ -78,6 +78,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -91,6 +92,7 @@
 #include "app_state.h"
 #include "audio_service.h"
 #include "element_map.h"
+#include "cam_service.h"
 #include "judge.h"
 #include "power_manager.h"
 #include "thermal_camera.h"
@@ -194,7 +196,24 @@ void HalDisplay(uint8_t mode, const char *line1, const char *line2) {
 
 void HalCameraPreview(uint8_t on) {
     ESP_LOGI(kTag, "camera preview -> %s", on ? "ON" : "OFF");
-    /* OV2640 DVP 驱动待模组到位接入 vision_hal_t（01 模块接口已固定） */
+    cam_service_preview(on != 0U);
+}
+
+/**
+ * 深睡实现（提示词16 §5.1：IO12 已改派摄像头 D3，S31 不再持有执行端 GPIO）
+ *
+ * 顺序（§5.1）：
+ *   1) power_apply 已先下发断电（F103 PB5 断继电器 / PB6 拉低断负载）
+ *   2) 此处再补一条 STOP 并留 350ms 给 F103 执行 + 回 ack
+ *   3) esp_deep_sleep_start()，**不带 GPIO hold**
+ *      —— 绝不能 Hold IO12：那是摄像头 D3，Hold 住会导致 P1 上 IO12 被锁在深睡态
+ */
+void HalEnterDeepSleep(void) {
+    ESP_LOGW(kTag, "deep sleep requested -> STOP + 350ms then sleep (NO gpio hold)");
+    (void)Link().SendCommand(LINK_CMD_STOP, 0, 0, 300U);
+    vTaskDelay(pdMS_TO_TICKS(350));
+    ESP_LOGW(kTag, "entering esp_deep_sleep_start()");
+    esp_deep_sleep_start();
 }
 
 void HalRecogRequest(void) {
@@ -239,6 +258,17 @@ void InstallHal() {
     hal.nvs_get_locked  = HalNvsGetLocked;
     hal.f103_reinit     = HalF103Reinit;
     app_set_hal(&hal);
+
+    /*
+     * power_manager 的 HAL（提示词16 §5.1：自关机走 CMD_PWR_CUT 语义）：
+     * 继电器/电机经链路下发 F103，深睡由 HalEnterDeepSleep 实现。
+     */
+    static power_hal_t phal;
+    memset(&phal, 0, sizeof(phal));
+    phal.relay_set        = HalRelaySet;
+    phal.motor_power_set  = HalMotorPowerSet;
+    phal.enter_deep_sleep = HalEnterDeepSleep;
+    power_set_hal(&phal);
 }
 
 /* ===================================================================== */
@@ -439,6 +469,21 @@ extern "C" void app_main(void) {
 
     /* 5) 识别上下文 */
     recog_init(&g_recog);
+
+    /*
+     * 5b) 摄像头（提示词16：OV2640/OV5640 走 P1 外露排针 + PID 自适应）
+     *     失败只降级识别功能，绝不影响保护链（铁律）。
+     */
+    {
+        esp_err_t cerr = cam_service_init();
+        if (cerr == ESP_OK) {
+            ESP_LOGI(kTag, "camera service init OK (%s)", cam_service_name());
+        } else {
+            ESP_LOGW(kTag, "camera unavailable (%s) -> recognition degraded, "
+                           "thermal protection chain UNAFFECTED",
+                     esp_err_to_name(cerr));
+        }
+    }
 
     /* 6) 链路（USART1 IO38/IO13 ↔ F103 PA10/PA9） */
     esp_err_t err = Link().Initialize();

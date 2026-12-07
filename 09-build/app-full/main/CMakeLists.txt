@@ -12,6 +12,9 @@ idf_component_register(
         "${MAIN_DIR}/audio/audio_cmdword.c"
         "${MAIN_DIR}/audio/audio_service.cpp"
         "${MAIN_DIR}/recog/element_map.c"
+        "${MAIN_DIR}/recog/cam_sccb.c"
+        "${MAIN_DIR}/recog/cam_dvp.c"
+        "${MAIN_DIR}/recog/cam_service.c"
         "${MAIN_DIR}/app/app_state.c"
         "${SHARED_DIR}/src/link_proto.c"
         "${SHARED_DIR}/src/contract.c"
@@ -33,6 +36,8 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_i2s
         esp_driver_i2c
+        esp_driver_cam
+        esp_hal_cam
         esp_timer
         nvs_flash
 )
