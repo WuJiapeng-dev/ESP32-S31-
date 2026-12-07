@@ -1,0 +1,21 @@
+﻿I (839) DVP-MATRIX: =================================================
+I (849) DVP-MATRIX:  DVP GPIO-matrix feasibility spike (prompt16 ??3.2)
+I (859) DVP-MATRIX: =================================================
+I (1059) DVP-MATRIX:   matrix-probe D0    IO46 -> OK
+I (1059) DVP-MATRIX:   matrix-probe D1    IO8  -> OK
+I (1059) DVP-MATRIX:   matrix-probe D2    IO9  -> OK
+I (1059) DVP-MATRIX:   matrix-probe D3    IO12 -> OK
+I (1059) DVP-MATRIX:   matrix-probe D4    IO15 -> OK
+I (1069) DVP-MATRIX:   matrix-probe D5    IO18 -> OK
+I (1069) DVP-MATRIX:   matrix-probe D6    IO19 -> OK
+I (1079) DVP-MATRIX:   matrix-probe D7    IO42 -> OK
+I (1079) DVP-MATRIX:   matrix-probe PCLK  IO54 -> OK
+I (1089) DVP-MATRIX:   matrix-probe VSYNC IO56 -> OK
+I (1089) DVP-MATRIX:   matrix-probe HREF  IO57 -> OK
+I (1099) DVP-MATRIX: esp_cam_new_dvp_ctlr -> ESP_OK
+I (1099) DVP-MATRIX: DVP controller created with P1 pin set.
+I (1109) DVP-MATRIX: esp_cam_ctlr_enable -> ESP_OK
+I (1109) DVP-MATRIX: -------------------------------------------------
+I (1119) DVP-MATRIX: P1 pin matrix probe failures: 0
+I (1119) DVP-MATRIX: DVP ctlr on P1 pins : OK
+I (1129) DVP-MATRIX: VERDICT=MATRIX_OK  -> ??? ??4 ????????????????????? P1???

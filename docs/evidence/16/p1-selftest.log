@@ -1,0 +1,23 @@
+﻿I (834) P1SELFTEST: =================================================
+I (844) P1SELFTEST:  P1 header pin-by-pin selftest (prompt16 ??3.1)
+I (854) P1SELFTEST: =================================================
+I (1054) P1SELFTEST: PASS  P1. 1 IO9   (spare)
+I (1054) P1SELFTEST: PASS  P1. 2 IO8   (lcd-db0-grp)
+I (1054) P1SELFTEST: PASS  P1. 3 IO12  (pwr/ds)
+I (1054) P1SELFTEST: PASS  P1. 4 IO15  (lcd-db0-grp)
+I (1054) P1SELFTEST: PASS  P1. 5 IO13  (UART1_RX)
+I (1064) P1SELFTEST: PASS  P1. 6 IO18  (?????????????)
+I (1064) P1SELFTEST: PASS  P1. 7 IO19  (lcd-db0-grp)
+I (1074) P1SELFTEST: PASS  P1. 8 IO46  (dvp-d0)
+I (1074) P1SELFTEST: PASS  P1. 9 IO54  (dvp-pclk)
+I (1074) P1SELFTEST: PASS  P1.10 IO55  (tp_int)
+I (1084) P1SELFTEST: PASS  P1.11 IO42  (dvp-pwdn)
+I (1084) P1SELFTEST: PASS  P1.12 IO39  (tp_rst)
+I (1094) P1SELFTEST: PASS  P1.13 IO38  (UART1_TX)
+I (1094) P1SELFTEST: PASS  P1.14 IO37  (spare/strap)
+I (1104) P1SELFTEST: PASS  P1.15 IO57  (dvp-hsync)
+I (1104) P1SELFTEST: PASS  P1.16 IO56  (dvp-vsync)
+I (1114) P1SELFTEST: -------------------------------------------------
+I (1114) P1SELFTEST: P1_6_IO18=PASS  -> CAM D5 ??? IO18 (P1.6)
+I (1124) P1SELFTEST: SUMMARY: 16 pins tested, 0 total failures
+I (1124) P1SELFTEST: RESULT=ALL_PASS
