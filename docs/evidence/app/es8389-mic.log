@@ -1,0 +1,13 @@
+﻿I (6773) ES8389: Work in Slave mode
+I (6773) ES8389: Clock source: BCLK PIN
+I (6783) ES8389: Reference signal: Disabled
+W (6783) ADEV_CODEC: MCLK multiple is not set, default to 256
+I (6783) ADEV_CODEC: Use sample format ch_num=2, ch_mask=0x3, bits=16, mclk_multiple=256
+I (6943) ADEV_CODEC: Opened 1 codec device, current map is 0x21
+I (6943) AUDIO: ES8389 ready: ADC opened 16k/16bit/stereo, gain=30dB (I2C SDA=IO0 SCL=IO1)
+I (6943) AUDIO: audio ready: 16k/16bit/stereo L=R, PA_CTRL=IO7, mic_present=1
+I (6953) AUDIO: mic task started: I2S RX IO6, 16000 Hz / 16 bit / stereo
+I (6953) AUDIO: [MIC] bytes=1024 rms=4989 (16bit full-scale 32767)
+I (6963) AUDIO: MultiNet mic path started
+I (11973) AUDIO: [MIC] bytes=322560 rms=136 (16bit full-scale 32767)
+I (17003) AUDIO: [MIC] bytes=644096 rms=116 (16bit full-scale 32767)

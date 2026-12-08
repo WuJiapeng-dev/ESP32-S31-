@@ -52,10 +52,10 @@ print("=" * 78)
 print()
 
 # ---------- 1. ESP32 P1 摄像头 ----------
-print("## ESP32-S31 P1 外露排针 —— 摄像头")
+print("## ESP32-S31 —— 摄像头（板载 DVP 18pin 座）")
 print()
-print("| 信号 | 宏 | GPIO | P1 脚 |")
-print("| --- | --- | --- | --- |")
+print("| 信号 | 宏 | GPIO |")
+print("| --- | --- | --- |")
 
 # P1 脚位映射（提示词16 §3.4 表）
 P1_MAP = {
@@ -84,7 +84,7 @@ for name, macro in cam_items:
         print("| %s | %s | **未定义** | - |" % (name, macro))
         continue
     gv = num(v)
-    print("| %s | `%s` | **IO%s** | %s |" % (name, macro, gv, P1_MAP.get(gv, "?")))
+    print("| %s | `%s` | **IO%s** |" % (name, macro, gv))
 
 print()
 print("## ESP32-S31 —— UART 链路")
@@ -104,7 +104,10 @@ print("## ESP32-S31 —— 音频")
 print()
 print("| 信号 | 宏 | 值 |")
 print("| --- | --- | --- |")
-for macro in ["BOARD_AUDIO_I2C_SDA_GPIO", "BOARD_AUDIO_I2C_SCL_GPIO",
+for macro in ["BOARD_AUDIO_I2S_BCLK_GPIO", "BOARD_AUDIO_I2S_WS_GPIO",
+              "BOARD_AUDIO_I2S_DOUT_GPIO", "BOARD_AUDIO_I2S_DIN_GPIO",
+              "BOARD_AUDIO_I2S_MCLK_GPIO",
+              "BOARD_AUDIO_I2C_SDA_GPIO", "BOARD_AUDIO_I2C_SCL_GPIO",
               "BOARD_AUDIO_PA_CTRL_GPIO", "BOARD_AUDIO_SAMPLE_RATE"]:
     print("| %s | `%s` | %s |" % (macro, macro, num(g(s31, macro))))
 

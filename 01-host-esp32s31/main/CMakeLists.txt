@@ -59,4 +59,5 @@ idf_component_register(
         esp_hal_cam
         esp_timer
         nvs_flash
+        esp_codec_dev
 )

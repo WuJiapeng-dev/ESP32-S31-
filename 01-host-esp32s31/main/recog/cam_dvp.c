@@ -209,7 +209,7 @@ static esp_err_t dvp_create(void)
         .vsync_io = (gpio_num_t)BOARD_CAM_VSYNC_GPIO,
         .de_io = (gpio_num_t)BOARD_CAM_HSYNC_GPIO,      /* HREF / DE */
         .pclk_io = (gpio_num_t)BOARD_CAM_PCLK_GPIO,
-        /* 模组自带 24MHz 晶振 → XCLK 悬空（§3.3） */
+        /* 模组自带 24MHz 晶振 → XCLK 悬空（官方例程 DVP_XCLK_PIN = -1） */
         .xclk_io = GPIO_NUM_NC,
     };
     pin_cfg.data_io[0] = (gpio_num_t)BOARD_CAM_D0_GPIO;
@@ -276,13 +276,42 @@ esp_err_t cam_dvp_init(void)
         return ESP_ERR_NO_MEM;
     }
 
-    /* 2. SCCB */
+    /*
+     * 2. 传感器 RESET 脉冲（板载 DVP 座：RESET = IO60）
+     *
+     * 官方例程 app_video.h: DVP_CAM_SENSOR_RESET_PIN = 60
+     *   PWDN = -1 表示 PWDN 网络接地、不交驱动（板上已处理）
+     *   XCLK = -1 表示模组自带晶振
+     * 上电后给一个低脉冲再放开，确保传感器从已知状态启动。
+     */
+    if (BOARD_CAM_RESET_GPIO >= 0) {
+        gpio_config_t rst = {};
+        rst.pin_bit_mask = (1ULL << BOARD_CAM_RESET_GPIO);
+        rst.mode = GPIO_MODE_OUTPUT;
+        rst.pull_up_en = GPIO_PULLUP_DISABLE;
+        rst.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        rst.intr_type = GPIO_INTR_DISABLE;
+        if (gpio_config(&rst) == ESP_OK) {
+            gpio_set_level((gpio_num_t)BOARD_CAM_RESET_GPIO, 1);
+            vTaskDelay(pdMS_TO_TICKS(10));
+            gpio_set_level((gpio_num_t)BOARD_CAM_RESET_GPIO, 0);   /* 拉低复位 */
+            vTaskDelay(pdMS_TO_TICKS(20));
+            gpio_set_level((gpio_num_t)BOARD_CAM_RESET_GPIO, 1);   /* 释放 */
+            vTaskDelay(pdMS_TO_TICKS(20));
+            ESP_LOGI(kTag, "sensor RESET pulse on IO%d", BOARD_CAM_RESET_GPIO);
+        } else {
+            ESP_LOGW(kTag, "RESET(IO%d) config failed, continue anyway",
+                     BOARD_CAM_RESET_GPIO);
+        }
+    }
+
+    /* 3. SCCB */
     err = sccb_init();
     if (err != ESP_OK) {
         goto fail;
     }
 
-    /* 3. 探测 PID（§4.3-5 自适应）*/
+    /* 4. 探测 PID（§4.3-5 自适应）*/
     {
         uint16_t pid = 0;
         esp_err_t perr = sccb_read_pid(&pid);
@@ -291,6 +320,8 @@ esp_err_t cam_dvp_init(void)
             uint8_t addr = sccb_probe();
             ESP_LOGE(kTag, "no camera on SCCB (read_pid=%s, probe addr=0x%02X)",
                      esp_err_to_name(perr), addr);
+            /* 扫描整条 I2C 总线，区分"模组没插"与"SCCB 时序不对" */
+            sccb_scan_bus();
             err = ESP_ERR_NOT_FOUND;
             goto fail;
         }
@@ -313,7 +344,7 @@ esp_err_t cam_dvp_init(void)
         }
     }
 
-    /* 4. DVP 控制器 */
+    /* 5. DVP 控制器 */
     err = dvp_create();
     if (err != ESP_OK) {
         goto fail;

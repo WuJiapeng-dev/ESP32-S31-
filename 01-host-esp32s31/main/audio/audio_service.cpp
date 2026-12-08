@@ -15,13 +15,15 @@
  *   高危（闭合继电器/关闭装置）二次确认，pending_confirm ∈ {none,recog,arm,shutdown}，10 s 超时
  *   播报/识别互斥：播报期间丢麦帧防自激（§11.5）
  *   播报启动即置断电标志，≤2 s 断电不等播完（§3.4）
- *   BOARD_MIC_PRESENT 默认 0：真麦路径照写照编译，运行时不启用；`sim <cmdId>` 注入同一队列
+ *   BOARD_MIC_PRESENT = 1（2026-12-08 起）：板载双 MEMS 实测在位，启用 I2S RX 采集；
+ *   ESP-SR 推理由 CONFIG_SR_MN_CN_MULTINET 决定，模型未就绪时只采集不推理
  *   日志标签契约 [RECOG]/[CMD]/[CONFIRM]/[TTS]/[I2S-TX]/[LINK-TX]/[TURN-END]（不得改格式）
  *
  * 【设计说明】本文件只负责硬件与任务；命令词决策在 audio_cmdword.c（纯逻辑，已单测）。
  */
 #include "audio_service.h"
 
+#include <cmath>
 #include <cstring>
 #include <cstdio>
 
@@ -36,7 +38,28 @@
 
 #include "board_pins.h"
 
-#if BOARD_MIC_PRESENT
+/* ES8389 编解码器（必须，否则 I2S 读回来全是静音） */
+#include "driver/i2c_master.h"
+#include "esp_codec_dev.h"
+#include "esp_codec_dev_defaults.h"
+#include "es8389_codec.h"
+
+/*
+ * ESP-SR 语音识别（MultiNet）—— 模型库未就绪时自动降级为"仅采集"。
+ *
+ * 【现状 2026-12-08】
+ *   ESP-IDF v6.1 的 components/ 里**没有 esp-sr**，慧勤智远官方例程也未附带。
+ *   ESP-SR 需要：
+ *     1. 从 espressif/esp-sr 仓库拉组件（或组件管理器联网获取）
+ *     2. 下载中文命令词模型（srmodels 资源包，约 10 MB）
+ *     3. sdkconfig 打开 CONFIG_SR_MN_CN_MULTINET*
+ *   这三项都未完成，故 CONFIG 未定义时只做麦克风采集（验证链路），不做推理。
+ *
+ * 【如何启用】把上面三项做完后，在 sdkconfig 打开对应的 SR 选项，
+ *   本文件会自动编译 ESP-SR 分支（下面的 #ifdef 判断）。
+ */
+#if defined(CONFIG_SR_MN_CN_MULTINET) || defined(CONFIG_SR_MN_EN_MULTINET)
+#define AUDIO_HAVE_ESPSR 1
 #include "esp_mn_iface.h"
 #include "esp_mn_models.h"
 #include "model_path.h"
@@ -67,7 +90,10 @@ uint32_t g_i2s_bytes = 0;
 uint32_t g_link_frames = 0;
 
 i2s_chan_handle_t g_tx = nullptr;
+/* RX 通道：仅在有麦克风时创建（BOARD_MIC_PRESENT=1） */
+i2s_chan_handle_t g_rx = nullptr;
 bool g_inited = false;
+volatile uint32_t g_mic_bytes = 0;    /* 麦克风累计读到字节数（健康度观测） */
 
 inline uint32_t NowMs() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
@@ -152,17 +178,193 @@ void AudioTask(void *arg)
 }
 
 #if BOARD_MIC_PRESENT
-/* 真麦路径（BOARD_MIC_PRESENT=1 时编译；默认 0 不启用，业务代码不改） */
+/* 真麦采集任务（2026-12-08 由空循环改为真实采集）
+ *
+ * 链路：板载双 MEMS -> ES8389 ADC -> I2S RX(IO6) -> 本任务
+ *
+ * 本任务职责（当前实现）：
+ *   1. 持续从 I2S RX 读 16k/16bit/立体声帧，统计字节数与 RMS 电平
+ *   2. 供串口日志观测麦克风是否真的在工作（mic_bytes / mic_rms 递增）
+ *
+ * 尚未接入（如实标注）：ESP-SR MultiNet 语音识别推理。
+ *   原因：ESP-SR 需要 wake word 模型 + mn 语言模型打包进 srmodels 组件，
+ *   本工程当前 sdkconfig 未启用 CONFIG_SR_*，模型资源未就绪。
+ *   接口点已留好：拿到模型后在本循环内把 PCM 喂给 MultiNet 即可，
+ *   识别到命令词后调用 audio_sim_inject((uint8_t)cmd_id) 走同一队列。
+ */
 void MicTask(void *arg)
 {
     (void)arg;
-    /* 真麦：ES8389 ADC → I2S RX → MultiNet；此处保留接线点，
-     * 待麦克风到货后按 esp-sr MultiNet 接口补全（模型在 srmodels 组件）。 */
+    constexpr size_t kReadBytes = 1024;   /* 立体声 16bit = 256 帧 */
+    static int16_t buf[kReadBytes / sizeof(int16_t)];
+    uint32_t last_log_ms = 0;
+
+    ESP_LOGI(kTag, "mic task started: I2S RX IO%d, %u Hz / 16 bit / stereo",
+             BOARD_AUDIO_I2S_DIN_GPIO, (unsigned)kSampleRate);
+
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(100));
+        if (g_rx == nullptr) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        size_t got = 0;
+        esp_err_t err = i2s_channel_read(g_rx, buf, sizeof(buf), &got, 100);
+        if (err != ESP_OK || got == 0) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        g_mic_bytes += static_cast<uint32_t>(got);
+
+        /* 每 5 秒报一次 RMS，确认麦克风有真实信号（而不是全 0 静音） */
+        uint32_t now = NowMs();
+        if ((now - last_log_ms) >= 5000U) {
+            last_log_ms = now;
+            int64_t acc = 0;
+            size_t n = got / sizeof(int16_t);
+            for (size_t i = 0; i < n; ++i) {
+                acc += static_cast<int64_t>(buf[i]) * buf[i];
+            }
+            const int32_t rms = (n > 0) ? static_cast<int32_t>(std::sqrt(
+                                              static_cast<double>(acc) / n))
+                                        : 0;
+            ESP_LOGI(kTag, "[MIC] bytes=%u rms=%d (16bit full-scale 32767)",
+                     (unsigned)g_mic_bytes, (int)rms);
+        }
     }
 }
 #endif
+
+/* ===================================================================== */
+/* ES8389 编解码器初始化                                                  */
+/* ===================================================================== */
+/*
+ * 依据官方例程 20_recoding/components/BSP/MYES8389/myes8389.c
+ * 把 ES8389 绑到我们已创建的 I2S tx/rx 句柄上，然后用 esp_codec_dev
+ * 打开 IN(录音) 与 OUT(播放) 两个设备。
+ *
+ * 关键点：
+ *   · is_master = false —— ES8389 作从机，时钟由 S31 的 BCLK 提供
+ *   · no_mclk   = true  —— 板载无 MCLK
+ *   · digital_mic = false —— 板载是模拟 MEMS 麦
+ *   · pa_pin = -1       —— PA_CTRL(IO7) 由本文件自己管，不交 codec 驱动
+ */
+static const audio_codec_if_t *s_codec_if = nullptr;
+static const audio_codec_data_if_t *s_data_if = nullptr;
+static esp_codec_dev_handle_t s_rec_dev = nullptr;
+static esp_codec_dev_handle_t s_play_dev = nullptr;
+static bool s_codec_ready = false;
+
+static esp_err_t InitEs8389(void)
+{
+    if (s_codec_ready) {
+        return ESP_OK;
+    }
+
+    /* 1. I2C 控制总线（与摄像头 SCCB 共用 IO0/IO1，地址不同不冲突）
+     *    若摄像头已先建好 I2C0，则复用，不重复创建（否则 ESP_ERR_INVALID_STATE）。 */
+    i2c_master_bus_handle_t bus = nullptr;
+    if (i2c_master_get_bus_handle(I2C_NUM_0, &bus) != ESP_OK || bus == nullptr) {
+        i2c_master_bus_config_t bus_cfg = {};
+        bus_cfg.i2c_port = I2C_NUM_0;
+        bus_cfg.sda_io_num = static_cast<gpio_num_t>(BOARD_AUDIO_I2C_SDA_GPIO);
+        bus_cfg.scl_io_num = static_cast<gpio_num_t>(BOARD_AUDIO_I2C_SCL_GPIO);
+        bus_cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+        bus_cfg.glitch_ignore_cnt = 7;
+        bus_cfg.flags.enable_internal_pullup = true;
+        esp_err_t err = i2c_new_master_bus(&bus_cfg, &bus);
+        if (err != ESP_OK) {
+            ESP_LOGW(kTag, "i2c_new_master_bus failed: %s", esp_err_to_name(err));
+            return err;
+        }
+        ESP_LOGI(kTag, "created I2C0 bus for ES8389 (SDA=IO%d SCL=IO%d)",
+                 BOARD_AUDIO_I2C_SDA_GPIO, BOARD_AUDIO_I2C_SCL_GPIO);
+    } else {
+        ESP_LOGI(kTag, "reuse existing I2C0 bus for ES8389");
+    }
+
+    /* 2. 编解码器 I2C 控制接口 */
+    audio_codec_i2c_cfg_t i2c_cfg = {};
+    i2c_cfg.addr = ES8389_CODEC_DEFAULT_ADDR;
+    i2c_cfg.bus_handle = bus;
+    const audio_codec_ctrl_if_t *ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
+    if (ctrl_if == nullptr) {
+        ESP_LOGE(kTag, "audio_codec_new_i2c_ctrl failed");
+        return ESP_FAIL;
+    }
+
+    /* 3. I2S 数据接口（复用已建的 tx/rx 句柄） */
+    audio_codec_i2s_cfg_t i2s_cfg = {};
+    i2s_cfg.port = I2S_NUM_0;
+    i2s_cfg.rx_handle = g_rx;
+    i2s_cfg.tx_handle = g_tx;
+    s_data_if = audio_codec_new_i2s_data(&i2s_cfg);
+    if (s_data_if == nullptr) {
+        ESP_LOGE(kTag, "audio_codec_new_i2s_data failed");
+        return ESP_FAIL;
+    }
+
+    /* 4. GPIO 接口（编码器内部用，这里不接管 IO7） */
+    const audio_codec_gpio_if_t *gpio_if = audio_codec_new_gpio();
+    if (gpio_if == nullptr) {
+        ESP_LOGE(kTag, "audio_codec_new_gpio failed");
+        return ESP_FAIL;
+    }
+
+    /* 5. ES8389 配置 */
+    es8389_codec_cfg_t codec_cfg = {};
+    codec_cfg.ctrl_if = ctrl_if;
+    codec_cfg.gpio_if = gpio_if;
+    codec_cfg.sys_cfg.is_master = false;   /* 从机 */
+    codec_cfg.sys_cfg.no_mclk = true;      /* 无 MCLK */
+    codec_cfg.adc_cfg.digital_mic = false; /* 模拟 MEMS 麦 */
+    codec_cfg.adc_cfg.label = "FL,FR";
+    codec_cfg.dac_cfg.ref_enable = false;  /* 默认 ADC 设备态 */
+    codec_cfg.pa_cfg.pa_pin = -1;          /* PA 由本文件管 */
+    codec_cfg.pa_cfg.pa_active_low = false;
+
+    s_codec_if = es8389_codec_new(&codec_cfg);
+    if (s_codec_if == nullptr) {
+        ESP_LOGE(kTag, "es8389_codec_new failed");
+        return ESP_FAIL;
+    }
+
+    /* 6. 两套 esp_codec_dev 包装 */
+    esp_codec_dev_cfg_t rec_cfg = {};
+    rec_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN;
+    rec_cfg.codec_if = s_codec_if;
+    rec_cfg.data_if = s_data_if;
+    s_rec_dev = esp_codec_dev_new(&rec_cfg);
+
+    esp_codec_dev_cfg_t play_cfg = {};
+    play_cfg.dev_type = ESP_CODEC_DEV_TYPE_OUT;
+    play_cfg.codec_if = s_codec_if;
+    play_cfg.data_if = s_data_if;
+    s_play_dev = esp_codec_dev_new(&play_cfg);
+
+    if (s_rec_dev == nullptr || s_play_dev == nullptr) {
+        ESP_LOGE(kTag, "esp_codec_dev_new failed");
+        return ESP_FAIL;
+    }
+
+    /* 7. 打开录音（这一步才真正使能 ADC！） */
+    esp_codec_dev_sample_info_t fs = {};
+    fs.bits_per_sample = 16;
+    fs.channel = 2;
+    fs.channel_mask = 0x03;
+    fs.sample_rate = kSampleRate;
+    int rc = esp_codec_dev_open(s_rec_dev, &fs);
+    if (rc != ESP_CODEC_DEV_OK) {
+        ESP_LOGW(kTag, "record dev open failed: %d", rc);
+        return ESP_FAIL;
+    }
+    /* ADC 增益 30 dB（官方例程用值） */
+    (void)esp_codec_dev_set_in_gain(s_rec_dev, 30.0f);
+
+    s_codec_ready = true;
+    ESP_LOGI(kTag, "ES8389 ready: ADC opened 16k/16bit/stereo, gain=30dB (I2C SDA=IO%d SCL=IO%d)",
+             BOARD_AUDIO_I2C_SDA_GPIO, BOARD_AUDIO_I2C_SCL_GPIO);
+    return ESP_OK;
+}
 
 }  // namespace
 
@@ -189,30 +391,80 @@ bool audio_service_init(void)
     /* 初始关闭功放，避免上电爆音 */
     gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 0);
 
-    /* 2. I2S TX（立体声帧 → 双座同发；L=R 由 MonoToStereoLr 保证） */
-    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    /* 2. I2S 引脚配置
+     *    【2026-12-08 修正】此前 bclk/ws/dout/din 全填 I2S_GPIO_UNUSED，
+     *    注释写"由 BSP 提供"但实际没有 BSP 层，等于 I2S 从未真正接线。
+     *    引脚以官方例程 myi2s.h 为准：
+     *      BCLK=IO3 / WS=IO4 / DOUT=IO5 / DIN=IO6 / MCLK=无
+     *    TX(播放) 与 RX(录音) 共用同一组 BCLK/WS（I2S 全双工同通道）。 */
+    i2s_chan_config_t chan_cfg =
+        I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan_cfg.dma_desc_num = kDmaFrames;
     chan_cfg.dma_frame_num = kDmaFrameBytes;
-    if (i2s_new_channel(&chan_cfg, &g_tx, nullptr) != ESP_OK) {
+    /* 需要 RX 时一次性申请 TX+RX 两个句柄（共用同一 I2S port） */
+    if (i2s_new_channel(&chan_cfg, &g_tx,
+                        (BOARD_MIC_PRESENT != 0) ? &g_rx : nullptr) != ESP_OK) {
         ESP_LOGE(kTag, "i2s_new_channel failed");
         return false;
     }
+
     i2s_std_config_t std_cfg = {};
     std_cfg.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(kSampleRate);
     std_cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
                                                            I2S_SLOT_MODE_STEREO);
-    std_cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
-    std_cfg.gpio_cfg.bclk = I2S_GPIO_UNUSED;   /* 板载固定引脚由 BSP 提供 */
-    std_cfg.gpio_cfg.ws = I2S_GPIO_UNUSED;
-    std_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
-    std_cfg.gpio_cfg.din = I2S_GPIO_UNUSED;
+    std_cfg.gpio_cfg.mclk = (BOARD_AUDIO_I2S_MCLK_GPIO >= 0)
+                                ? static_cast<gpio_num_t>(BOARD_AUDIO_I2S_MCLK_GPIO)
+                                : I2S_GPIO_UNUSED;
+    std_cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(BOARD_AUDIO_I2S_BCLK_GPIO);
+    std_cfg.gpio_cfg.ws = static_cast<gpio_num_t>(BOARD_AUDIO_I2S_WS_GPIO);
+    std_cfg.gpio_cfg.dout = static_cast<gpio_num_t>(BOARD_AUDIO_I2S_DOUT_GPIO);
+    std_cfg.gpio_cfg.din = static_cast<gpio_num_t>(BOARD_AUDIO_I2S_DIN_GPIO);
+    std_cfg.gpio_cfg.invert_flags.mclk_inv = false;
+    std_cfg.gpio_cfg.invert_flags.bclk_inv = false;
+    std_cfg.gpio_cfg.invert_flags.ws_inv = false;
+
     if (i2s_channel_init_std_mode(g_tx, &std_cfg) != ESP_OK) {
-        ESP_LOGE(kTag, "i2s_channel_init_std_mode failed");
+        ESP_LOGE(kTag, "i2s_channel_init_std_mode(TX) failed");
         return false;
     }
     if (i2s_channel_enable(g_tx) != ESP_OK) {
-        ESP_LOGE(kTag, "i2s_channel_enable failed");
+        ESP_LOGE(kTag, "i2s_channel_enable(TX) failed");
         return false;
+    }
+
+    /* 3. I2S RX（麦克风录音）—— 与 TX 共用 BCLK/WS，只开 din 方向 */
+    if (g_rx != nullptr) {
+        if (i2s_channel_init_std_mode(g_rx, &std_cfg) != ESP_OK) {
+            ESP_LOGW(kTag, "i2s_channel_init_std_mode(RX) failed -> mic disabled");
+            i2s_del_channel(g_rx);
+            g_rx = nullptr;
+        } else if (i2s_channel_enable(g_rx) != ESP_OK) {
+            ESP_LOGW(kTag, "i2s_channel_enable(RX) failed -> mic disabled");
+            i2s_del_channel(g_rx);
+            g_rx = nullptr;
+        }
+    }
+
+    /*
+     * 4. ES8389 编解码器初始化（关键！）
+     *
+     * 【2026-12-08 实机发现】只有 I2S 通道而没初始化 ES8389 时，
+     *   I2S 能读回数据但**全是 0**（实测 rms=0、bytes 一直在涨）：
+     *   ADC 根本没使能，I2S 读到的是静音。
+     *
+     * 官方例程 20_recoding 的链路：
+     *   ES8389(I2C 控制) + I2S(rx/tx 句柄) + esp_codec_dev 包装
+     *   -> esp_codec_dev_open(IN) 才会真正开 ADC
+     *
+     * 本工程按同样方式接线，但 I2C 总线复用已有的一条
+     * （与摄像头 SCCB 同源 IO0/IO1，地址不同不冲突）。
+     */
+    if (g_rx != nullptr) {
+        esp_err_t cerr = InitEs8389();
+        if (cerr != ESP_OK) {
+            ESP_LOGW(kTag, "ES8389 init failed (%s) -> mic will read silence",
+                     esp_err_to_name(cerr));
+        }
     }
 
     g_speech_mutex = xSemaphoreCreateMutex();
@@ -246,7 +498,7 @@ bool audio_service_start(void)
     }
     ESP_LOGI(kTag, "MultiNet mic path started");
 #else
-    ESP_LOGI(kTag, "BOARD_MIC_PRESENT=0 -> mic path compiled but NOT started; use 'sim <cmdId>'");
+    ESP_LOGW(kTag, "BOARD_MIC_PRESENT=0 -> mic path NOT started; use 'sim <cmdId>' injection");
 #endif
     return true;
 }

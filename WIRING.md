@@ -256,85 +256,95 @@
 
 - **本模块未改动 §17 落值（无偏差）**；实测日志：`audio ready: 16k/16bit/stereo L=R, PA_CTRL=IO7, mic_present=0`、`i2s bytes written=28672`。
 - 交付说明：`01-host-esp32s31/main/audio/README_04.md`。
-### 5.6 模块 01 · 3.1 OV2640/OV5640 识别（**P1 外露排针外接**，提示词16 迁移，Final-2026-12-07）
+### 5.6 模块 01 · 3.1 OV2640/OV5640 识别（**板载 DVP 18pin 座**，Final-2026-12-08 修正）
 
-> **变更要点**：摄像头从板载 DVP 18pin 座迁到 **P1 外露排针**。
-> **触摸 FPC 必须物理拔掉**（IO39=TP_RST、IO55=TP_INT 被 SCCB 占用）。
-> 板载 DVP 座整座空置，不得再用。
+> **重要修正（2026-12-08）**：提示词16 曾把摄像头迁到 **P1 外露排针**，那是**错误假设**。
+> 核实慧勤智远官方例程 `13_dvp_camera` 与实物后确认：开发板 **ESP32-S31 CB V1.1 自带 DVP 18pin 摄像头座**，
+> 插上 OV2640 模组即可，**不需要也不应该接 P1**。本表已改回板载原生引脚。
 
-| 信号 | S31 GPIO | P1 脚 | 模块丝印 | 电气 / 备注 |
-| --- | --- | --- | --- | --- |
-| CAM SCL | **IO39** | 12 | SIOC | 板上 TP_RST 网络，已有 10K 上拉；**触摸 FPC 必须拔** |
-| CAM SDA | **IO55** | 10 | SIOD | 板上 TP_INT 网络，已有 10K 上拉；同上 |
-| CAM D0 | **IO46** | 8 | D0 | ADC1_CH2_N，普通 IO，非 strapping，无需上下拉 |
-| CAM D1 | **IO8** | 2 | D1 | 属 RGB LCD DB0 组，走 GPIO matrix |
-| CAM D2 | **IO9** | 1 | D2 | 同上 |
-| CAM D3 | **IO12** | 3 | D3 | 原深睡控制，本轮释放给摄像头 |
-| CAM D4 | **IO15** | 4 | D4 | 同上组 |
-| CAM D5 | **IO18** | 6 | D5 | **§3.1 实测 PASS**，用首选 IO18（不走退路 IO37） |
-| CAM D6 | **IO19** | 7 | D6 | 同上组 |
-| CAM D7 | **IO42** | 11 | D7 | 原 DVP_PWDN；板上 10K 下拉可被推挽覆盖 |
-| CAM PCLK | **IO54** | 9 | PCLK | 芯片 DVP 推荐 PCLK |
-| CAM VSYNC | **IO56** | 16 | VSYNC | 芯片推荐脚 |
-| CAM HREF | **IO57** | 15 | HREF | 芯片推荐脚（即 DE） |
-| — | IO38 / IO13 | 13 / 5 | — | **UART，不动** |
-| 电源 | 3.3V | 18 / 19 | VCC | 禁止 5V |
-| 地 | GND | 17 / 20 | GND | 必须共地 |
-| PWDN | 不接 | — | PWDN | **直接接 GND**（模组常开） |
-| RST | 不接 | — | RST | **外部 10K 上拉到 3.3V** |
-| XCLK | 不接 | — | XCLK | 模组自带 24MHz 晶振，悬空 |
-| FLASH | 不接 | — | — | — |
+**依据**：`ESP32-S31-Board-Docs/3. 程序源码/1，基础例程/basic__routines/13_dvp_camera/main/APP/DVP_CAM/app_video.h`
 
-### 5.6.1 引脚账结论（提示词16 §3.4）
+| 信号 | S31 GPIO | 官方宏 | 说明 |
+| --- | --- | --- | --- |
+| SCCB SCL | **IO1** | `DVP_SCCB_I2C_SCL_PIN` | 与 ES8389 共用 I2C0 总线（地址不同不冲突） |
+| SCCB SDA | **IO0** | `DVP_SCCB_I2C_SDA_PIN` | 同上 |
+| D0 | **IO46** | `DVP_D0_PIN` | 8 位并口 |
+| D1 | **IO47** | `DVP_D1_PIN` | |
+| D2 | **IO48** | `DVP_D2_PIN` | |
+| D3 | **IO49** | `DVP_D3_PIN` | |
+| D4 | **IO50** | `DVP_D4_PIN` | |
+| D5 | **IO51** | `DVP_D5_PIN` | |
+| D6 | **IO52** | `DVP_D6_PIN` | |
+| D7 | **IO53** | `DVP_D7_PIN` | |
+| PCLK | **IO54** | `DVP_PCLK_PIN` | 像素时钟 |
+| VSYNC | **IO56** | `DVP_VSYNC_PIN` | 场同步 |
+| DE / HREF | **IO57** | `DVP_DE_PIN` | 数据使能 |
+| RESET | **IO60** | `DVP_CAM_SENSOR_RESET_PIN` | 由 S31 驱动，上电打低脉冲 |
+| PWDN | 不接（-1） | `DVP_CAM_SENSOR_PWDN_PIN` | 板上已接地，不交驱动 |
+| XCLK | 不接（-1） | `DVP_XCLK_PIN` | 模组自带晶振 |
+| 电源/地 | 由 18pin 座提供 | — | 插座兼容 WKS-OV2640 V1.2 |
 
-**P1 口径**：20 孔 = 16 个 GPIO（1–16 脚）+ 4 个电源孔（17 GND / 18 3.3V / 19 3.3V / 20 GND）。不要拿 20 减。
+### 5.6.1 为什么推翻提示词16 的 P1 方案
 
-| P1 脚 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| GPIO | IO9 | IO8 | IO12 | IO15 | IO13 | IO18 | IO19 | IO46 | IO54 | IO55 |
-| 用途 | D2 | D1 | D3 | D4 | **UART RX** | D5 | D6 | D0 | PCLK | SDA |
+| 项 | 提示词16 的假设 | 实测/官方例程事实 |
+| --- | --- | --- |
+| 摄像头接入方式 | P1 外露排针 + 杜邦线 | **板载 DVP 18pin 座直插** |
+| SCCB | IO39 / IO55（原触摸 TP_RST/TP_INT） | **IO1 / IO0**（与 ES8389 共用总线） |
+| D0–D7 | IO46 / 8 / 9 / 12 / 15 / 18 / 19 / 42 | **IO46–IO53** 连续 8 脚 |
+| 前提条件 | 触摸 FPC 必须拔掉 | **不需要拔**（SCCB 不走触摸网络） |
+| RESET | 外部 10K 上拉，S31 不接 | **IO60**，由 S31 驱动 |
 
-| P1 脚 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| GPIO | IO42 | IO39 | IO38 | IO37 | IO57 | IO56 | GND | 3.3V | 3.3V | GND |
-| 用途 | D7 | SCL | **UART TX** | **空余** | HREF | VSYNC | 电源 | 电源 | 电源 | 电源 |
+**关键事实**：P1 上那些被选作 D1–D7 的脚（IO8/9/12/15/18/19/42）正是**板载 RGB LCD 的
+DATA0/DATA1/DATA4/DATA7/DATA10/DATA11**，并非空闲资源。改回板载座后此冲突消失。
 
-**占用统计**：
-- 摄像头：13 根（SCL/SDA/D0–D7/PCLK/VSYNC/HREF）
-- UART：2 根（IO38/IO13）
-- 空余：**1 根（IO37，P1 第 14 脚）** —— 本轮不用，作机动
-- 电源孔：4 个（非 GPIO）
+### 5.6.2 I2C 总线共用说明
 
-**实测证据**（`docs/evidence/16/p1-selftest.log`）：
+摄像头 SCCB 与音频 ES8389 **共用 I2C0（IO0/IO1）**，两者地址不同：
+
+| 设备 | 7 位地址 | 写地址 |
+| --- | --- | --- |
+| ES8389 编解码器 | **0x10** | 0x20 |
+| OV2640/OV5640 | **0x30**（写 0x60，另有 0x3C/0x21 等备选） | 0x60 |
+
+**实测总线扫描**（`docs/evidence/app/i2c-scan.log`）：
 ```
-PASS P1.1 IO9 … PASS P1.16 IO56
-SUMMARY: 16 pins tested, 0 total failures
-RESULT=ALL_PASS
-P1_6_IO18=PASS -> CAM D5 用 IO18 (P1.6)
+W SCCB: [SCAN] 0x10
+W SCCB: [SCAN] total devices on I2C0 (SCL=IO1 SDA=IO0): 1
 ```
+当前只扫到 ES8389（0x10），**摄像头模组未插入**，`0x30/0x3C/0x21` 均无应答。
 
-**DVP matrix 可行性**（`docs/evidence/16/dvp-matrix.log`）：
-```
-matrix-probe D0..D7/PCLK/VSYNC/HREF 共 11 脚 -> 全部 OK
-esp_cam_new_dvp_ctlr -> ESP_OK
-VERDICT=MATRIX_OK
-```
+代码处理：`sccb_init()` 先尝试 `i2c_master_get_bus_handle(I2C_NUM_0)` 复用已有总线，
+没有被拒则自建；`sccb_deinit()` 只摘设备句柄，不销毁总线（总线归音频所有）。
 
-**偏差记录**：
-1. **IO12 改派**：原「深睡/总负载监督」语义移交 F103（经 `CMD_PWR_CUT`），IO12 给摄像头 D3。
-2. **IO18 可用**：原 `BOARD_IO18_NC` 是板级未引出的经验值；实测 P1 第 6 脚可翻转，故启用。
-3. **IO37 未用**：原计划作为 D5 退路，因 IO18 实测通过而未启用。
-4. **XCLK 悬空**：模组自带 24MHz 晶振（§3.3），S31 不输出 XCLK。待接模组后由门禁 K 最终确认。
-5. **SCCB 不再与音频共用**：原 SCCB=IO0/IO1 与 ES8389 I2C 共用；现 SCCB 改到 IO39/IO55，**IO0/IO1 仅给音频 I2C**。
-6. **位 bang 退路 READY 脚**：`BOARD_BB_READY_GPIO` 从 IO12 改为 IO37（IO12 已给 D3）。
+### 5.6.3 4.2 TF 卡引脚修正（2026-12-08）
 
-**接线操作顺序**：
-1. **先拔触摸 FPC**（否则 SCCB 与触摸芯片抢线）
-2. 按上表接 13 根信号线到 P1
-3. 模块 3.3V 接 P1 18/19，GND 接 P1 17/20
-4. PWDN 接 GND，RST 经 10K 上拉到 3.3V，XCLK 悬空
-5. 上电后串口应看到 `camera PID=0x2640`（或 0x5640）
+| 信号 | 旧值（错） | **新值（对）** | 官方宏 |
+| --- | --- | --- | --- |
+| D0 | IO22 | **IO20** | `SDMMC_PIN_D0` |
+| D1 | IO23 | **IO21** | `SDMMC_PIN_D1` |
+| D2 | IO20 | **IO22** | `SDMMC_PIN_D2` |
+| D3 | IO21 | **IO23** | `SDMMC_PIN_D3` |
+| CLK | IO24 | **IO24** | `SDMMC_PIN_CLK` |
+| CMD | IO25 | **IO25** | `SDMMC_PIN_CMD` |
 
-- 驱动代码：`main/recog/cam_sccb.c`（SCCB 位 bang）、`cam_dvp.c`（DVP + PID 自适应）、`cam_service.c`
-- 交付说明：`01-host-esp32s31/main/recog/README_01.md`
-- **门禁 K 待接板**：真实 PID 读取与 640×480 抓帧字节数需接模组后验证
+原配置 **D0–D3 整体错位**，4 位数据线全接错，SD 卡必然读不出。
+
+### 5.6.4 音频 I2S 引脚（2026-12-08 补齐）
+
+此前 `board_pins.h` **只有音频 I2C 与 PA_CTRL，完全没有 I2S 引脚定义**，
+`audio_service.cpp` 里四个引脚全填 `I2S_GPIO_UNUSED`，注释写"由 BSP 提供"但工程里没有 BSP 层，
+等于 **I2S 从未真正接线**。
+
+官方例程 `20_recoding/components/BSP/MYI2S/myi2s.h` 实测值：
+
+| 信号 | S31 GPIO | 官方宏 | 说明 |
+| --- | --- | --- | --- |
+| BCLK | **IO3** | `I2S_BCK_IO` | ES8389_SCLK |
+| WS / LRCK | **IO4** | `I2S_WS_IO` | ES8389_LRCK |
+| DOUT | **IO5** | `I2S_DO_IO` | → ES8389_DSDIN（播放） |
+| DIN | **IO6** | `I2S_DI_IO` | ← ES8389_SDOUT（录音） |
+| MCLK | 无（-1） | `I2S_MCK_IO` | 时钟由 BCLK 派生 |
+| PA_CTRL | **IO7** | `PA_CTRL_GPIO_PIN` | 双功放 U4/U5 共使能 |
+
+**关键教训**：光配 I2S 不够，**必须初始化 ES8389 编解码器**并 `esp_codec_dev_open(IN)` 才会真正使能 ADC；
+否则 I2S 能读回数据但全是 0（实测 `rms=0`）。修复后实测 `rms=92~2095`，麦克风正常。

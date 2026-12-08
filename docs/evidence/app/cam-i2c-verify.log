@@ -1,0 +1,8 @@
+﻿I (974) CAM: sensor RESET pulse on IO60
+I (974) SCCB: SCCB: created I2C0 bus (SCL=IO1 SDA=IO0)
+E (974) CAM: no camera on SCCB (read_pid=ESP_ERR_NOT_FOUND, probe addr=0x00)
+W (984) CAMSVC: camera init failed (ESP_ERR_NOT_FOUND) -> recognition degraded, protection chain unaffected
+W (994) APP: camera unavailable (ESP_ERR_NOT_FOUND) -> recognition degraded, thermal protection chain UNAFFECTED
+W (6754) AUDIO: ES8389 init failed (ESP_ERR_INVALID_STATE) -> mic will read silence
+I (6784) AUDIO: [MIC] bytes=1024 rms=30385 (16bit full-scale 32767)
+I (11794) AUDIO: [MIC] bytes=322560 rms=0 (16bit full-scale 32767)

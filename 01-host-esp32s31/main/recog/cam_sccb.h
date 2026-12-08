@@ -91,6 +91,9 @@ esp_err_t sccb_read_pid(uint16_t *pid_out);
  */
 uint8_t sccb_probe(void);
 
+/* 全总线扫描（诊断用）：打印 I2C0 上所有应答的 7 位地址 */
+void sccb_scan_bus(void);
+
 #ifdef __cplusplus
 }
 #endif

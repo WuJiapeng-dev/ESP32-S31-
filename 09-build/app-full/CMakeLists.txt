@@ -11,6 +11,8 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 set(EXTRA_COMPONENT_DIRS
     ${CMAKE_CURRENT_LIST_DIR}/../../managed_components
     ${CMAKE_CURRENT_LIST_DIR}/../../managed_components/usb
+    ${CMAKE_CURRENT_LIST_DIR}/../../managed_components/esp_codec_dev
+    ${CMAKE_CURRENT_LIST_DIR}/../../managed_components/cmake_utilities
 )
 
 project(thermal_guard_s31_full)

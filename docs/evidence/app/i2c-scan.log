@@ -1,0 +1,15 @@
+﻿I (974) CAM: sensor RESET pulse on IO60
+I (974) SCCB: SCCB: created I2C0 bus (SCL=IO1 SDA=IO0)
+E (974) CAM: no camera on SCCB (read_pid=ESP_ERR_NOT_FOUND, probe addr=0x00)
+W (994) SCCB: [SCAN] 0x10 
+W (994) SCCB: [SCAN] total devices on I2C0 (SCL=IO1 SDA=IO0): 1
+W (994) CAMSVC: camera init failed (ESP_ERR_NOT_FOUND) -> recognition degraded, protection chain unaffected
+W (1004) APP: camera unavailable (ESP_ERR_NOT_FOUND) -> recognition degraded, thermal protection chain UNAFFECTED
+I (6754) AUDIO: reuse existing I2C0 bus for ES8389
+I (6774) ES8389: Work in Slave mode
+I (6784) ES8389: Clock source: BCLK PIN
+I (6784) ES8389: Reference signal: Disabled
+I (6944) AUDIO: ES8389 ready: ADC opened 16k/16bit/stereo, gain=30dB (I2C SDA=IO0 SCL=IO1)
+I (6954) AUDIO: [MIC] bytes=1024 rms=2095 (16bit full-scale 32767)
+I (11974) AUDIO: [MIC] bytes=322560 rms=481 (16bit full-scale 32767)
+I (17004) AUDIO: [MIC] bytes=644096 rms=92 (16bit full-scale 32767)

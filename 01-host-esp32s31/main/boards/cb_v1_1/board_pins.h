@@ -90,77 +90,117 @@
 /* 4. 座与外设（§17 / WIRING.md）                                          */
 /* ===================================================================== */
 /* ---------------------------------------------------------------------
- * 4.1 OV2640/OV5640 摄像头 —— 提示词16 起改为「P1 外露排针外接」
+ * 4.1 OV2640/OV5640 摄像头 —— 板载 DVP 18pin 座（2026-12-08 改回）
  *
- * 【变更原因】原板载 DVP 18pin 座占用了几乎全部摄像头推荐脚，
- *   与 P1 复用不可行；现改为模块经杜邦线接 P1 外露排针。
+ * 【重大修正】提示词16 曾把摄像头迁到 P1 外露排针，那是**错误假设**。
+ *   实测实物：开发板 ESP32-S31 CB V1.1 **自带 DVP 18pin 摄像头座**，
+ *   插上 OV2640 模组即可，不需要也不应该接到 P1。
  *
- * 【前置验证结论（提示词16 §3，实机实测）】
- *   §3.1 P1 第 6 脚（IO18）可翻转 → D5 用 IO18，不需退路 IO37
- *   §3.2 DVP 走 GPIO matrix 可行 → esp_cam_new_dvp_ctlr 用 P1 脚位返回 ESP_OK
- *   §3.3 XCLK：模组自带 24MHz 晶振 → XCLK 悬空（BOARD_CAM_XCLK_NONE=1）
+ * 【依据】慧勤智远官方例程（13_dvp_camera，实测可用）
+ *   3. 程序源码\1，基础例程\basic__routines\13_dvp_camera\main\APP\DVP_CAM\app_video.h
  *
- * 【接线前提】
- *   · 触摸 FPC 必须物理拔掉（IO39=TP_RST、IO55=TP_INT 被 SCCB 占用）
- *   · RESET 不接 S31：模块 RST 经外部 10K 上拉到 3.3V
- *   · PWDN 直接接 GND
+ *   DVP_SCCB_I2C_SCL_PIN      = 1
+ *   DVP_SCCB_I2C_SDA_PIN      = 0
+ *   DVP_PCLK_PIN              = 54
+ *   DVP_VSYNC_PIN             = 56
+ *   DVP_DE_PIN                = 57
+ *   DVP_D0..D7_PIN            = 46,47,48,49,50,51,52,53
+ *   DVP_CAM_SENSOR_RESET_PIN  = 60
+ *   DVP_CAM_SENSOR_PWDN_PIN   = -1  (接地, 不交驱动)
+ *   DVP_XCLK_PIN              = -1  (模组自带晶振)
  *
- * 【与板载座的关系】本块启用后，板载 DVP 座整座空置，不得再用。
+ * 【为什么提示词16 的 P1 方案是错的】
+ *   当时以为板载座"占用太多推荐脚、P1 复用不可行"，于是把摄像头挪到 P1。
+ *   但 P1 上那些脚（IO8/9/12/15/18/19/42）正是板载 RGB LCD 的
+ *   DATA0/DATA1/DATA4/DATA7/DATA10/DATA11，并非空闲资源。
+ *   而板载 DVP 座本来就是给摄像头用的，改动毫无必要且引入风险。
+ *
+ * 【裁决】以实物+官方例程为准，恢复板载 DVP 原生引脚。
+ *   此项推翻了提示词16 的迁移决定，依据是实测硬件，非主观偏好。
  * --------------------------------------------------------------------- */
 #ifndef BOARD_CAM_PRESENT
-#define BOARD_CAM_PRESENT         1   /* 提示词16 §6.1：默认摄像头已装 */
+#define BOARD_CAM_PRESENT         1   /* 摄像头走板载 DVP 座 */
 #endif
-#define BOARD_CAM_ON_P1_EXTERNAL  1   /* 摄像头经 P1 外露排针 */
-#define BOARD_CAM_SCCB_BITBANG    1   /* SCCB 走 GPIO 位 bang（非 I2C 外设） */
+#define BOARD_CAM_ON_P1_EXTERNAL  0   /* 不再经 P1；板载座直插 */
+#define BOARD_CAM_SCCB_BITBANG    0   /* 板载 SCCB 走硬件 I2C（与 ES8389 共用 IO0/IO1 总线） */
 
-/* SCCB：IO39 / IO55（原触摸 TP_RST / TP_INT 网络，板上已有 10K 上拉） */
-#define BOARD_CAM_SCL_GPIO        39   /* P1 第 12 脚；触摸 FPC 必须拔 */
-#define BOARD_CAM_SDA_GPIO        55   /* P1 第 10 脚；触摸 FPC 必须拔 */
+/* SCCB：IO1 = SCL，IO0 = SDA（与 ES8389 I2C 共用总线，地址不同不冲突） */
+#define BOARD_CAM_SCL_GPIO        1
+#define BOARD_CAM_SDA_GPIO        0
 
-/* 8 位并口数据（GPIO matrix 映射，§3.2 已实测可行） */
-#define BOARD_CAM_D0_GPIO         46   /* P1 第 8 脚  ADC1_CH2_N，普通 IO 非 strapping */
-#define BOARD_CAM_D1_GPIO         8    /* P1 第 2 脚  RGB LCD DB0 组，走 matrix */
-#define BOARD_CAM_D2_GPIO         9    /* P1 第 1 脚  同上 */
-#define BOARD_CAM_D3_GPIO         12   /* P1 第 3 脚  原深睡控制，本轮释放 */
-#define BOARD_CAM_D4_GPIO         15   /* P1 第 4 脚  同上组 */
-#define BOARD_CAM_D5_GPIO         18   /* P1 第 6 脚  §3.1 实测 PASS（首选，非退路 IO37） */
-#define BOARD_CAM_D6_GPIO         19   /* P1 第 7 脚  同上组 */
-#define BOARD_CAM_D7_GPIO         42   /* P1 第 11 脚 原 DVP_PWDN；板上 10K 下拉可被推挽覆盖 */
+/* 8 位并口数据（板载 DVP 座原生网络） */
+#define BOARD_CAM_D0_GPIO         46
+#define BOARD_CAM_D1_GPIO         47
+#define BOARD_CAM_D2_GPIO         48
+#define BOARD_CAM_D3_GPIO         49
+#define BOARD_CAM_D4_GPIO         50
+#define BOARD_CAM_D5_GPIO         51
+#define BOARD_CAM_D6_GPIO         52
+#define BOARD_CAM_D7_GPIO         53
 
-/* 同步与时钟（芯片 DVP 推荐脚，IO MUX 直连，无风险） */
-#define BOARD_CAM_PCLK_GPIO       54   /* P1 第 9 脚  芯片推荐 PCLK */
-#define BOARD_CAM_VSYNC_GPIO      56   /* P1 第 16 脚 芯片推荐 VSYNC */
-#define BOARD_CAM_HSYNC_GPIO      57   /* P1 第 15 脚 芯片推荐 HREF（DE） */
+/* 同步与时钟 */
+#define BOARD_CAM_PCLK_GPIO       54
+#define BOARD_CAM_VSYNC_GPIO      56
+#define BOARD_CAM_HSYNC_GPIO      57   /* DE / HREF */
 
-/* 电源控制脚：本方案不使用 */
-#define BOARD_CAM_XCLK_NONE       1    /* 模组自带 24MHz 晶振，XCLK 悬空 */
-#define BOARD_CAM_RESET_NONE      1    /* RESET 由外部 10K 上拉，S31 不接 */
-#define BOARD_CAM_PWDN_NONE       1    /* PWDN 直接接 GND */
-/* 保留宏名（旧代码/文档引用），值为 -1 表示"不在 S31 上" */
+/* 电源控制脚 */
+#define BOARD_CAM_XCLK_NONE       1    /* 模组自带晶振，XCLK 不输出 */
+#define BOARD_CAM_RESET_NONE      0    /* RESET 由 IO60 驱动 */
+#define BOARD_CAM_PWDN_NONE       1    /* PWDN 网络接地，不交驱动管理 */
 #define BOARD_CAM_XCLK_GPIO      (-1)
-#define BOARD_CAM_RESET_GPIO     (-1)
+#define BOARD_CAM_RESET_GPIO      60
 #define BOARD_CAM_PWDN_GPIO      (-1)
 
-/* 4.2 TF 卡板载 SDMMC 4-bit 槽（模块 02/01 存储） */
-#define BOARD_SD_D0_GPIO          22
-#define BOARD_SD_D1_GPIO          23
-#define BOARD_SD_D2_GPIO          20
-#define BOARD_SD_D3_GPIO          21
+/* 4.2 TF 卡板载 SDMMC 4-bit 槽（模块 02/01 存储）
+ *
+ * 【2026-12-08 修正】此前 D0-D3 整体错位（写成 22/23/20/21），
+ *   导致 4 位数据线全接错，SD 卡必然读不出。
+ *   官方例程 15_sdcard/components/BSP/SDMMC/sdmmc.h 实测值：
+ *     SDMMC_PIN_CLK = 24, CMD = 25, D0 = 20, D1 = 21, D2 = 22, D3 = 23 */
+#define BOARD_SD_D0_GPIO          20
+#define BOARD_SD_D1_GPIO          21
+#define BOARD_SD_D2_GPIO          22
+#define BOARD_SD_D3_GPIO          23
 #define BOARD_SD_CLK_GPIO         24
 #define BOARD_SD_CMD_GPIO         25
 
-/* 4.3 音频：ES8389（I2C 与 SCCB 共用 IO0/IO1）+ I2S 板载固定 + PA_CTRL=IO7 */
+/* 4.3 音频：ES8389 + NS4150B 功放 + 板载双 MEMS 麦克风（全部板载，不占 P1）
+ *
+ * 【来源】慧勤智远 ESP32-S31 CB V1.1 官方例程
+ *   3. 程序源码\1，基础例程\basic__routines\20_recoding\components\BSP\MYI2S\myi2s.h
+ *   3. 程序源码\1，基础例程\basic__routines\20_recoding\components\BSP\MYES8389\myes8389.h
+ *   官方例程 19_music（放音）与 20_recoding（录音）实测可用，引脚以例程为准。
+ *
+ * 【I2S 引脚（关键，此前本工程缺失）】
+ *   BCLK = IO3  <- ES8389_SCLK
+ *   WS   = IO4  <- ES8389_LRCK
+ *   DOUT = IO5  -> ES8389_DSDIN   （S31 播放数据输出）
+ *   DIN  = IO6  <- ES8389_SDOUT   （S31 录音数据输入）
+ *   MCLK = 无    （模组无 MCLK，时钟由 BCLK 派生）
+ *
+ * 【注意】这 4 个脚是板载固定网络，与 P1 排针无关，不得挪作他用。 */
+#define BOARD_AUDIO_I2S_BCLK_GPIO 3
+#define BOARD_AUDIO_I2S_WS_GPIO   4
+#define BOARD_AUDIO_I2S_DOUT_GPIO 5
+#define BOARD_AUDIO_I2S_DIN_GPIO  6
+#define BOARD_AUDIO_I2S_MCLK_GPIO (-1)   /* 无 MCLK */
+
 #define BOARD_AUDIO_I2C_SDA_GPIO  0
 #define BOARD_AUDIO_I2C_SCL_GPIO  1
 #define BOARD_AUDIO_PA_CTRL_GPIO  7    /* 双功放 U4/U5 共用使能，同发单声道 */
 #define BOARD_AUDIO_SAMPLE_RATE   16000
 #define BOARD_AUDIO_SPEAKER_L_R_SAME 1  /* L=R=同一路单声道（§3.4） */
-/* 麦克风是否已在位（板载双 MEMS）。
- * 0 = 未到货：语音识别走 audio_sim_inject() / 串口 sim <cmdId> 注入；
- * 1 = 已到货：启用 ESP-SR MultiNet 真麦识别。
- * 一期交付时麦克风尚未到货，故默认 0；接板后置 1 并重新编译。 */
+
+/* 麦克风是否在位（板载双 MEMS，已随板到货）。
+ *
+ * 【2026-12-08 修正】此前默认 0（"麦克风未到货"）是错误判断：
+ *   板卡 ESP32-S31 CB V1.1 自带板载双 MEMS 麦克风，官方例程 20_recoding
+ *   用 ES8389 ADC -> I2S RX 实测可录音。故改为 1，启用真麦识别路径。
+ *
+ * 0 = 强制走 audio_sim_inject() 注入（调试用，可在 sdkconfig 里覆盖）
+ * 1 = 启用 ES8389 ADC -> I2S RX -> ESP-SR MultiNet 真麦识别 */
 #ifndef BOARD_MIC_PRESENT
-#define BOARD_MIC_PRESENT         0
+#define BOARD_MIC_PRESENT         1
 #endif
 
 /* ===================================================================== */
