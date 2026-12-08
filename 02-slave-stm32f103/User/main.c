@@ -16,6 +16,8 @@
  */
 #include "project.h"
 
+#include <stdio.h>   /* snprintf：屏上诊断行用（缺它会触发 Keil 警告 #223-D） */
+
 #include "timebase.h"
 #include "link.h"
 #include "display.h"
@@ -40,6 +42,10 @@ static uint16_t s_visible_line[160];
 static uint32_t s_move_start_ms = 0;
 static uint32_t s_move_timeout_ms = CONFIG_MOVE_TIMEOUT_MS;
 static bool     s_moving = false;
+
+/* 屏上诊断（2026-12-08 联调）：实际画出热像的次数与最近一次绘制的时刻 */
+static uint32_t s_thermal_draw_cnt = 0;
+static uint32_t s_last_thermal_draw_ms = 0;
 
 /* ===================================================================== */
 /* 链路命令回调                                                          */
@@ -227,6 +233,49 @@ void app_loop(uint32_t now_ms)
     /* 1. 链路：收帧解析 + 回 ack + watchdog */
     link_poll(now_ms);
 
+    /*
+     * 1b. 消费 S31 的状态帧（0x02）—— 2026-12-08 实机修复
+     *
+     * 【原缺陷】`link_get_status_view()` **从未被调用**：
+     *   状态帧收到后只是存进 s_status_view 并置 s_status_ready=true，
+     *   没有任何地方把它写进 s_status。
+     *   结果屏上 Temp 恒为 0.0℃、模式恒为 IDLE，S31 的 t_max/relay/工位全丢。
+     *   配合下面第 5 步里 `s_status.t_max = 0.0f;` 的强制清零，
+     *   屏幕永远显示 0.0℃。
+     *
+     * 【现在】每帧把 S31 上报的状态同步到本地显示结构：
+     *   t_max / station / relay / motor_pwr / link_state
+     *   并把 link_state 映射成显示模式（CUTOFF→CUTOFF 等）。
+     */
+    {
+        link_status_view_t sv;
+        if (link_get_status_view(&sv)) {
+            s_status.t_max = sv.payload.t_max;
+            s_status.station = sv.payload.station;
+            s_status.relay = sv.payload.relay;
+            s_status.motor_pwr = sv.payload.motor_pwr;
+            s_status.link_state = sv.payload.state;
+
+            /* S31 状态机 → 本地显示模式（仅在非本地动作主导时跟随） */
+            switch (sv.payload.state) {
+            case LINK_STATE_CUTOFF:
+                s_status.mode = DISP_MODE_CUTOFF;
+                s_status.locked = 1U;
+                break;
+            case LINK_STATE_ALARM:
+                s_status.mode = DISP_MODE_ALARM;
+                break;
+            case LINK_STATE_MONITOR:
+                s_status.mode = DISP_MODE_MONITOR;
+                break;
+            default:
+                /* IDLE / MOVE / DOCK / RECOG / WAIT_ARM：保持本地模式，
+                 * 避免把正在进行的本地动作（如 MOVE 超时回 IDLE）覆盖掉 */
+                break;
+            }
+        }
+    }
+
     /* 2. 按键：消抖与短按/长按判定 */
     if (timebase_expired(s_last_key_ms, 5U)) {
         s_last_key_ms = now_ms;
@@ -259,16 +308,46 @@ void app_loop(uint32_t now_ms)
         if (s_status.source == DISP_SRC_THERMAL) {
             link_thermal_view_t tv;
             if (link_get_thermal_view(&tv)) {
-                s_status.t_max = 0.0f;   /* 最高温由 S31 状态帧给出 */
+                /*
+                 * 【2026-12-08 修复】原来这里有一行 `s_status.t_max = 0.0f;`
+                 * （注释写"最高温由 S31 状态帧给出"），但它把刚同步进来的
+                 * t_max 又清成 0，导致屏上永远是 0.0℃。已删除。
+                 */
                 display_draw_thermal(tv.pixels,
                                      (uint16_t)0xFFFF, (uint16_t)0xFFFF,
                                      s_status.mode == DISP_MODE_ALARM);
+                ++s_thermal_draw_cnt;
+                /* 记录最近一次真正画出热像的时刻，用于屏上诊断判定"图像是否在流" */
+                s_last_thermal_draw_ms = now_ms;
             }
         } else {
             /* 可见光预览：逐行流式（§3.7，38400 B 无法整帧缓存） */
             (void)s_visible_line;
         }
         display_draw_status(&s_status);
+
+        /*
+         * 屏上诊断行（2026-12-08 联调用）：
+         * 直接把"收到多少帧 / 画出多少次 / 距今多久"打在屏底，
+         * 现场不用接串口就能判断链路是否在出帧。
+         *   RX = 链路收到的有效帧总数（含热像/状态/ack）
+         *   IMG = 实际画出的热像帧数（应≈RX 的热像部分）
+         *   age = 距上一帧的毫秒数（>2000 说明断流）
+         */
+        {
+            link_stats_t ls;
+            char dib[48];
+            link_get_stats(&ls);
+            /* age 用"距上次真正画出热像"的毫秒数：比"距上一条任何帧"更能反映
+             * 图像是否在流（状态帧 1 Hz 也会刷新 last_rx，会掩盖热像断流）。 */
+            const uint32_t img_age =
+                (s_thermal_draw_cnt > 0U) ? (now_ms - s_last_thermal_draw_ms) : 9999U;
+            snprintf(dib, sizeof(dib), "RX=%lu IMG=%lu age=%lu",
+                     (unsigned long)ls.rx_frames,
+                     (unsigned long)s_thermal_draw_cnt,
+                     (unsigned long)img_age);
+            display_text(2, 232, dib, DISP_CYAN, DISP_BLACK, 1U);
+        }
     }
 }
 

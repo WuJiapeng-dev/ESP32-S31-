@@ -33,6 +33,7 @@ TARGETS = [
     ("docs/一期交付总览.md", "一期交付总览"),
     ("docs/使用说明书.md", "使用说明书"),
     ("docs/接完线怎么用.md", "接完线怎么用"),
+    ("docs/网站使用与配置.md", "网站使用与配置"),
     ("docs/提示词/00-索引.md", "00-阅读索引"),
     # 各模块 README
     ("01-host-esp32s31/main/recog/README_01.md", "README_01"),

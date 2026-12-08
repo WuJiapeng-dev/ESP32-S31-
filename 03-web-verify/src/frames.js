@@ -220,6 +220,29 @@ class FrameReader {
   feed(chunk, nowMs) {
     const now = (nowMs === undefined) ? Date.now() : nowMs;
 
+    if (!chunk || chunk.length === 0) {
+      return;
+    }
+
+    /*
+     * 【健壮性修复 2026-12-08】单次 chunk 可能比内部缓冲还大。
+     *
+     * 原实现直接 this.buf.set(chunk, this.len)：当 chunk.length > buf.length 时，
+     * Uint8Array.set 抛 RangeError: offset is out of bounds，整个 reader 崩溃。
+     * 实测：从真实串口一次读 60 KB（含多个热像帧 + 日志）时必现。
+     *
+     * 现在：把大块切成不超过缓冲长度的片段依次处理，
+     *       既保证不越界，也保证每一片都能被正常解析。
+     */
+    const cap = this.buf.length;
+    if (chunk.length > cap) {
+      for (let off = 0; off < chunk.length; off += cap) {
+        const piece = chunk.subarray(off, Math.min(off + cap, chunk.length));
+        this.feed(piece, now);
+      }
+      return;
+    }
+
     /* 半帧超时检查：超时则整段丢弃，避免卡死（§8.3-2） */
     if (this.len > 0 && this.partialSince && (now - this.partialSince) > this.partialTimeoutMs) {
       this.stats.partialTimeouts++;

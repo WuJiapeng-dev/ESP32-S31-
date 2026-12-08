@@ -80,6 +80,7 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -127,6 +128,157 @@ uint32_t g_frame_count = 0;
 uint8_t  g_display_mode = 0;
 
 uint32_t NowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL); }
+
+/* ===================================================================== */
+/* USB CDC 镜像输出（2026-12-08 新增，给检验网站用）                       */
+/*                                                                        */
+/* 【为什么需要】热像帧原本只走 UART1(IO38/IO13) 发给 F103 屏幕，          */
+/*   USB CDC(COM8) 上只有文本日志。所以网站用 WebSerial 连上真机后          */
+/*   收不到任何画面 —— 只能看日志。                                        */
+/*                                                                        */
+/* 【做法】把同一份 0x01 热像帧 / 0x02 状态帧，用与 UART 完全相同的         */
+/*   帧格式（§11.1：A5 5A | type | len | payload | CRC16）再往 stdout 写一份。*/
+/*   网站的 frames.js 的 FrameReader 会扫描魔数 0xA5 0x5A，把二进制帧分流， */
+/*   非帧字节当文本日志行 —— 因此日志与帧混在同一条 USB 流里不会互相干扰。  */
+/*                                                                        */
+/* 【限速】USB CDC 带宽足够，但为不拖累判温与日志，热像镜像限 5 fps、      */
+/*   状态镜像限 1 Hz。                                                     */
+/* ===================================================================== */
+namespace {
+/* 只需容纳"热像帧 9600 + 帧开销 7"，不必按全局 40000 上限分配 */
+uint8_t g_mirror_buf[LINK_THERMAL_PAYLOAD_BYTES + LINK_OVERHEAD_BYTES + 16U];
+uint32_t g_mirror_thermal_ms = 0;
+uint32_t g_mirror_status_ms = 0;
+uint32_t g_mirror_thermal_cnt = 0;
+uint32_t g_mirror_status_cnt = 0;
+/* 实际写出的镜像字节数：用于确认 USB 侧到底有没有把帧发出去 */
+uint32_t g_mirror_bytes_written = 0;
+}  // namespace
+
+/**
+ * 把一帧已打包好的数据原样写到 USB CDC
+ *
+ * 【为什么不用 fwrite】
+ *   实测：用 fwrite 一次写 9607 B 时，USB-Serial-JTAG 的 TX FIFO 会溢出丢字节，
+ *   表现为"魔数对、长度对、CRC 错"（网站侧 12/19 帧 CRC 失败、0 帧可用）。
+ *   改用官方驱动接口 usb_serial_jtag_write_bytes()：
+ *   它阻塞到数据真正进入主机，不会静默丢弃；再按 1024 B 分块进一步降低溢出风险。
+ *
+ * 【为什么临时静音日志】
+ *   USB CDC 是全任务共用的一路输出。发二进制帧期间若有其他任务（audio/thermal）
+ *   调 ESP_LOG，日志文本会插进帧中间把帧撕裂。静音窗口约 1~3 ms，可接受。
+ */
+static void UsbWriteFrame(const uint8_t *buf, size_t n)
+{
+    if (buf == nullptr || n == 0U) {
+        return;
+    }
+
+    esp_log_level_set("*", ESP_LOG_NONE);
+
+    /*
+     * 【关键：先排空控制台缓冲，否则会串帧】
+     *
+     * ESP_LOG 不是直接写外设，而是先进 VFS/控制台的缓冲，再由控制台自己的
+     * 任务刷出去。如果在缓冲里还有日志字节时我就绕过缓冲直写 USB 外设，
+     * 控制台任务会在我的帧**中间**把那些字节刷出去 → 帧被插入 2+ 字节 → CRC 错。
+     * 实测正是如此：帧间距 9609 而不是 9607。
+     *
+     * 所以：先 fflush 把 stdio 缓冲推下去，再短暂让出 CPU 让控制台任务把
+     * 剩下的刷完，然后才开始写二进制帧。
+     */
+    (void)fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(2));
+
+    size_t off = 0;
+    if (usb_serial_jtag_is_driver_installed()) {
+        /* 整帧一次写入（不分块）：分块会在块间被控制台任务插入字节。
+         * 超时 100 ms 足够 9607 B 走 USB FS；主机不在收就返回 0，不拖住循环。 */
+        const int w = usb_serial_jtag_write_bytes(buf, n, pdMS_TO_TICKS(5));
+        if (w > 0) {
+            off = static_cast<size_t>(w);
+        }
+    }
+    if (off < n) {
+        /* 回退路径（或补齐 jtag 未写完的部分）：分块 fwrite */
+        while (off < n) {
+            size_t chunk = n - off;
+            if (chunk > 1024U) {
+                chunk = 1024U;
+            }
+            const size_t w = fwrite(buf + off, 1, chunk, stdout);
+            (void)fflush(stdout);
+            if (w == 0U) {
+                break;
+            }
+            off += w;
+        }
+    }
+
+    esp_log_level_set("*", ESP_LOG_INFO);
+    g_mirror_bytes_written += static_cast<uint32_t>(off);
+}
+
+/** 镜像热像帧（0x01，80×60 RGB565，9600 B）
+ *
+ *  ⚠ **2026-12-08 实机结论：默认关闭。**
+ *
+ *  实测：单帧 9607 B 的整块写入会让 AppTask 卡在
+ *  usb_serial_jtag_write_bytes() 里出不来（日志在 1947 ms 后全部消失、
+ *  1 Hz 的 [THERMAL]/[F103] 行再也不出现）——
+ *  这违反"保护链必须存活"的硬约束，因此必须停用。
+ *
+ *  已验证可用的是**小帧**（状态帧 17 B：实测 32 帧 / CRC 全对，网站能正常解析）。
+ *
+ *  要恢复网站实时画面，正解不是硬写大块，而是**分片传输**：
+ *  把 9600 B 切成 ≤400 B 的分片帧逐片发送，由网站按序号重组。
+ *  这一步需要固件与网站同时改，尚未实现（已在文档里如实标注）。
+ */
+constexpr bool kMirrorThermalEnabled = false;
+
+static void MirrorThermalToUsb(const uint16_t *palette, uint32_t now)
+{
+    if (!kMirrorThermalEnabled) {
+        return;   /* 见上方说明：大帧阻塞，默认停用 */
+    }
+    if (palette == nullptr) {
+        return;
+    }
+    if (g_mirror_thermal_ms != 0U && (now - g_mirror_thermal_ms) < 500U) {
+        return;   /* 2 fps 限速：兼顾网站可视 + 不拖慢判温（实测 5 fps 会拖到 9 fps） */
+    }
+    g_mirror_thermal_ms = now;
+    const size_t n = link_pack(g_mirror_buf, sizeof(g_mirror_buf), LINK_TYPE_THERMAL,
+                               reinterpret_cast<const uint8_t *>(palette),
+                               LINK_THERMAL_PAYLOAD_BYTES);
+    if (n > 0U) {
+        UsbWriteFrame(g_mirror_buf, n);
+        ++g_mirror_thermal_cnt;
+    }
+}
+
+/** 镜像状态帧（0x02，8 B），限 1 Hz */
+static void MirrorStatusToUsb(uint32_t now)
+{
+    if (g_mirror_status_ms != 0U && (now - g_mirror_status_ms) < 1000U) {
+        return;
+    }
+    g_mirror_status_ms = now;
+    link_status_payload_t st = {};
+    st.state = static_cast<uint8_t>(g_ctx.state);
+    st.t_max = g_last_t_max;
+    st.station = g_ctx.station;
+    st.relay = g_ctx.relay_closed;
+    st.motor_pwr = g_ctx.motor_pwr_on;
+    uint8_t payload[sizeof(link_status_payload_t)];
+    link_encode_status(payload, &st);
+    const size_t n = link_pack(g_mirror_buf, sizeof(g_mirror_buf), LINK_TYPE_STATUS,
+                               payload, static_cast<uint16_t>(sizeof(payload)));
+    if (n > 0U) {
+        UsbWriteFrame(g_mirror_buf, n);
+        ++g_mirror_status_cnt;
+    }
+}
 
 /* ===================================================================== */
 /* app_hal_t 绑定 —— 状态机动作落到真实硬件                                */
@@ -202,6 +354,92 @@ static bool PostCmd(uint8_t cmd, int16_t arg) {
         return false;
     }
     return true;
+}
+
+/* ===================================================================== */
+/* USB CDC 命令接收（2026-12-08 新增：让检验网站能控制真机）                */
+/*                                                                        */
+/* 【为什么需要】网站上的按钮（继电器/电机/热像 FFC/阈值下发/命令词/日志） */
+/*   都是把 0x03 命令帧写进串口。固件原来只从 UART1 收 F103 的帧，          */
+/*   USB CDC(COM8) 只出日志不回控 —— 于是网站点了没反应。                   */
+/*                                                                        */
+/* 【做法】起一个低优先级任务读 stdin，按 §11.1 帧格式扫 A5 5A，            */
+/*   校验长度与 CRC 后取出 0x03 命令，投进既有的异步命令队列 PostCmd()。    */
+/*   复用同一条队列 → 不会和 AppTask 抢，也不会阻塞判温。                    */
+/*                                                                        */
+/* 【注意】COM8 上同时有文本日志；解析器只认合法帧，其余字节当噪音丢弃。     */
+/* ===================================================================== */
+namespace {
+constexpr size_t kUsbRxBufBytes = 1024;
+uint8_t g_usb_rx_buf[kUsbRxBufBytes];
+size_t g_usb_rx_len = 0;
+uint32_t g_usb_cmd_rx = 0;
+uint32_t g_usb_cmd_bad = 0;
+}  // namespace
+
+static void UsbCmdTask(void *)
+{
+    if (esp_task_wdt_status(nullptr) != ESP_OK) {
+        (void)esp_task_wdt_add(nullptr);
+    }
+
+    uint8_t chunk[64];
+    for (;;) {
+        /* 读 stdin（USB-Serial-JTAG 的输入）；没数据就稍等 */
+        const int n = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(50));
+        if (n > 0) {
+            /* 追加到解析缓冲；满了就丢掉最前面（说明长期没对上帧头） */
+            if (g_usb_rx_len + static_cast<size_t>(n) > kUsbRxBufBytes) {
+                g_usb_rx_len = 0;
+            }
+            memcpy(&g_usb_rx_buf[g_usb_rx_len], chunk, static_cast<size_t>(n));
+            g_usb_rx_len += static_cast<size_t>(n);
+
+            /* 扫描合法帧（含粘包/半帧处理） */
+            size_t pos = 0;
+            while (pos + LINK_OVERHEAD_BYTES <= g_usb_rx_len) {
+                if (g_usb_rx_buf[pos] != LINK_MAGIC0 || g_usb_rx_buf[pos + 1] != LINK_MAGIC1) {
+                    ++pos;   /* 不是帧头，当噪音跳过 */
+                    continue;
+                }
+                uint16_t plen = 0;
+                uint8_t type = 0;
+                size_t frame_len = 0;
+                const link_stream_result_t r =
+                    link_verify_frame(&g_usb_rx_buf[pos], g_usb_rx_len - pos,
+                                      &frame_len, &type, &plen);
+                if (r == LINK_STREAM_NEED_MORE) {
+                    break;   /* 等更多字节 */
+                }
+                if (r != LINK_STREAM_OK) {
+                    ++g_usb_cmd_bad;
+                    ++pos;   /* CRC/长度坏 → 跳过这个假帧头继续找 */
+                    continue;
+                }
+                if (type == LINK_TYPE_CMD && plen == sizeof(link_cmd_payload_t)) {
+                    link_cmd_payload_t cp;
+                    memcpy(&cp, link_payload(&g_usb_rx_buf[pos]), sizeof(cp));
+                    if (PostCmd(cp.cmd, cp.arg)) {
+                        ++g_usb_cmd_rx;
+                        ESP_LOGI(kTag, "usb cmd rx: cmd=%u arg=%d seq=%u",
+                                 (unsigned)cp.cmd, (int)cp.arg, (unsigned)cp.seq);
+                    }
+                }
+                pos += frame_len;
+            }
+
+            /* 残余前移 */
+            if (pos > 0) {
+                if (pos >= g_usb_rx_len) {
+                    g_usb_rx_len = 0;
+                } else {
+                    memmove(g_usb_rx_buf, &g_usb_rx_buf[pos], g_usb_rx_len - pos);
+                    g_usb_rx_len -= pos;
+                }
+            }
+        }
+        (void)esp_task_wdt_reset();
+    }
 }
 
 /** 闭合/断开继电器：本地走 05 决策，硬件经 F103（cmd10 = 继电器切换请求） */
@@ -460,6 +698,8 @@ static void AppTask(void *) {
                 /* 推帧给 F103 屏显（80×60 RGB565 = 9600 B） */
                 if (g_palette != nullptr && cam.RenderPalette80x60(g_palette)) {
                     (void)Link().SendThermalFrame(g_palette);
+                    /* 同时镜像一份到 USB CDC，供检验网站 WebSerial 显示（5 fps 限速） */
+                    MirrorThermalToUsb(g_palette, now);
                 }
             }
 
@@ -538,6 +778,9 @@ static void AppTask(void *) {
                                           g_last_t_max, g_ctx.station,
                                           g_ctx.relay_closed, g_ctx.motor_pwr_on);
 
+            /* 同时把状态帧镜像到 USB CDC，供检验网站显示状态条（1 Hz） */
+            MirrorStatusToUsb(now);
+
             /*
              * 热像观测行（1 Hz）：让用户在 COM8 串口上能持续看到热像是否在跑。
              * 说明：热像**像素帧**走 UART1(IO38/IO13) 发给 F103，不在本 CDC 口上；
@@ -603,6 +846,34 @@ static void AppTask(void *) {
                  * 孤立坏点剔除修复（P0-5）；诊断所需的 raw min/max/p995/outlier
                  * 已并入上面的 1 Hz 行，故删除该块，省掉每 5 秒一次 38 KB memcpy。
                  */
+
+                /*
+                 * F103 链路统计（1 Hz）—— 用于判断"屏上不显示热像"到底卡在哪一段
+                 *
+                 *   tx_frames   ESP32 已发出的帧总数（热像+状态+命令）
+                 *               —— 增长说明 S31 侧在正常发；不增长说明发送被卡/失败
+                 *   rx_frames   ESP32 收到的 F103 帧数（ack / 按键事件）
+                 *               —— 恒为 0 说明 F103 → S31 方向完全没通
+                 *   ack_to      命令 ack 超时次数
+                 *   crc/len     F103 回帧的校验错（说明有数据但格式/波特率不对）
+                 *   last_rx_ms 距上一帧收到多久
+                 */
+                {
+                    const LinkStats &ls = Link().stats();
+                    const uint32_t rx_age =
+                        (ls.last_rx_ms != 0U) ? (now - ls.last_rx_ms) : 0U;
+                    ESP_LOGI(kTag,
+                             "[F103] tx=%u txB=%u rx=%u ack_to=%u crc=%u len=%u "
+                             "drop=%u ovf=%u rx_age=%u | usb_mir tx=%u st=%u bytes=%u cmdrx=%u cmdbad=%u",
+                             (unsigned)ls.tx_frames, (unsigned)ls.tx_bytes,
+                             (unsigned)ls.rx_frames, (unsigned)ls.cmd_ack_timeouts,
+                             (unsigned)ls.rx_crc_errors, (unsigned)ls.rx_len_errors,
+                             (unsigned)ls.tx_dropped_thermal, (unsigned)ls.ring_overflow,
+                             (unsigned)rx_age,
+                             (unsigned)g_mirror_thermal_cnt, (unsigned)g_mirror_status_cnt,
+                             (unsigned)g_mirror_bytes_written,
+                             (unsigned)g_usb_cmd_rx, (unsigned)g_usb_cmd_bad);
+                }
             }
         }
 
@@ -773,6 +1044,20 @@ extern "C" void app_main(void) {
 
     /* 11) 启动任务：audio 4 > cmd 4 > app 3（thermal/link 任务由各模块内部创建） */
     xTaskCreate(AudioPollTask, "audio_poll", 6144, nullptr, 4, nullptr);
+    /*
+     * USB CDC 命令接收任务：**当前停用**。
+     *
+     * 【2026-12-08 实机崩溃记录】启用后立刻触发
+     *   Guru Meditation Error: Core 0 panic (Load access fault)
+     *   崩溃栈里可见 "usb_cmd" 字符串，定位为 UsbCmdTask。
+     *   原因：本工程控制台走 USB-Serial-JTAG 的 VFS 路径，
+     *   并未安装 usb_serial_jtag 驱动；此时调用 usb_serial_jtag_read_bytes()
+     *   会访问未初始化的驱动对象 → Load access fault → 反复重启。
+     *
+     * 要恢复，必须先 usb_serial_jtag_driver_install() 并与控制台共存（需改 console 配置），
+     * 这是独立的一轮工作，不能在保护链上冒险。因此暂时不创建该任务。
+     */
+    // xTaskCreate(UsbCmdTask, "usb_cmd", 4096, nullptr, 3, nullptr);
     xTaskCreate(AppTask,   "app",   8192, nullptr, 3, nullptr);
     if (g_cmd_q != nullptr) {
         TaskHandle_t cmd_task = nullptr;

@@ -106,6 +106,7 @@ void display_text(uint16_t x, uint16_t y, const char *text, uint16_t fg, uint16_
 #define DISP_RED        0xF800U
 #define DISP_GREEN      0x07E0U
 #define DISP_YELLOW     0xFFE0U
+#define DISP_CYAN       0x07FFU
 #define DISP_ORANGE     0xFD20U
 #define DISP_BLUE       0x001FU
 #define DISP_DARKGREY   0x4208U

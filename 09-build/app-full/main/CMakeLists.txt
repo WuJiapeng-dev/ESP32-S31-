@@ -41,4 +41,5 @@ idf_component_register(
         esp_timer
         nvs_flash
         esp_codec_dev
+        esp_driver_usb_serial_jtag
 )
