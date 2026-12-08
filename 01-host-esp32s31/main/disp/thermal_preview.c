@@ -1590,3 +1590,28 @@ esp_err_t thermal_run(void)
 
     return ESP_OK;
 }
+
+/* ===================================================================== */
+/* 只读接口：把最新一帧「未旋转的 160×120 伪彩索引图」拷给调用方          */
+/*                                                                        */
+/* 用途：WiFi 网站（WebSocket）需要画面。参考模块的 s_idx 是取流任务内部   */
+/* 缓冲，直接暴露指针会与取流竞争，故提供"加锁 memcpy 快照"的只读接口。    */
+/* 调用方负责提供 >= 160*120 字节的缓冲；返回 false 表示暂无有效帧。       */
+/* ===================================================================== */
+bool thermal_copy_index(uint8_t *out, uint32_t out_cap)
+{
+    if (out == NULL || out_cap < (uint32_t)(IMG_W * IMG_H) || s_idx == NULL) {
+        return false;
+    }
+    bool ok = false;
+    taskENTER_CRITICAL(&s_spot_mux);
+    if (s_spot_snapshot.valid) {
+        memcpy(out, s_idx, (size_t)(IMG_W * IMG_H));
+        ok = true;
+    }
+    taskEXIT_CRITICAL(&s_spot_mux);
+    return ok;
+}
+
+uint16_t thermal_image_w(void) { return (uint16_t)IMG_W; }
+uint16_t thermal_image_h(void) { return (uint16_t)IMG_H; }

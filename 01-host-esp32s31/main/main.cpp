@@ -98,6 +98,9 @@
 #include "judge.h"
 #include "power_manager.h"
 #include "disp/thermal_preview.h"
+#include "net/app_config.h"
+#include "net/wifi_sta.h"
+#include "net/ws_server.h"
 #include "thermal_optics.h"
 #include "uart_link.h"
 
@@ -405,6 +408,29 @@ static void UsbCmdTask(void *)
     }
 }
 
+/* ===================================================================== */
+/* WiFi 网站命令回调（net/ws_server.c → 本文件 → 既有异步命令队列）      */
+/*                                                                        */
+/* 网站发的 JSON 命令经 ws_server 解析后映射成 link_proto 的 LINK_CMD_*，  */
+/* 这里统一走 PostCmd()（异步队列，绝不阻塞判温/保护链），                 */
+/* 与 UART/本地按键走同一条路径，语义一致。                                */
+/* ===================================================================== */
+static bool WsCmdHandler(uint8_t cmd, int16_t arg)
+{
+    ESP_LOGI(kTag, "ws cmd: cmd=%u arg=%d", (unsigned)cmd, (int)arg);
+    return PostCmd(cmd, arg);
+}
+
+/* 网站改了阈值/锁定后的回调：本工程阈值目前由 judge 常量决定，
+ * 这里只记录并在日志提示，避免误以为已经生效（如实，不假装）。 */
+static void WsConfigChanged(void)
+{
+    const app_config_t *cfg = app_config_get();
+    ESP_LOGW(kTag,
+             "config changed via web: warn=%.1fC cut=%.1fC "
+             "(注：judge 目前仍用编译期常量，阈值下发尚未接入判定器)",
+             (double)cfg->warn_c_x10 / 10.0, (double)cfg->cut_c_x10 / 10.0);
+}
 /** 闭合/断开继电器：本地走 05 决策，硬件经 F103（cmd10 = 继电器切换请求） */
 bool HalRelaySet(uint8_t closed) {
     power_action_t act = closed ? POWER_ACT_ARM : POWER_ACT_DISARM;
@@ -491,16 +517,28 @@ void HalSnapshotAlarm(uint8_t phase) {
     ESP_LOGI(kTag, "snapshot phase=%u t_max=%.1f", (unsigned)phase, g_last_t_max);
 }
 
+/*
+ * 报警锁定（§3.5 安全要求）—— 2026-12-08 起真正落 NVS
+ *
+ * 【此前缺口】这两个函数一直是桩：只打日志、`*locked` 恒返回 0，
+ *  于是"设备过热断电 → 重启 → 锁定清零 → 又能给未降温的板子供电"，
+ *  违反 §3.5「报警锁定须复位后才能解除」。
+ *
+ * 【现在】读写 app_config 的 NVS 项（namespace tg_cfg，key "lock"），
+ *  重启后仍保持；只有显式复位流程才清除。
+ */
 bool HalNvsSetLocked(uint8_t locked) {
-    ESP_LOGW(kTag, "NVS lock=%u (persists across reset, config-reset does NOT clear)", (unsigned)locked);
-    return true;
+    const bool ok = app_config_set_locked(locked);
+    ESP_LOGW(kTag, "NVS lock=%u -> %s (persists across reset)",
+             (unsigned)locked, ok ? "saved" : "SAVE FAILED (RAM only)");
+    return ok;
 }
 
 bool HalNvsGetLocked(uint8_t *locked) {
     if (locked == nullptr) {
         return false;
     }
-    *locked = 0U;
+    *locked = app_config_get_locked();
     return true;
 }
 
@@ -842,6 +880,15 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, " Thermal Guard - ESP32-S31 FULL FIRMWARE (integrated)");
     ESP_LOGI(kTag, "================================================");
 
+    /* 1) 掉电配置（NVS）：WiFi 账号 + 报警锁定 + 阈值
+     *
+     * 顺序必须在 HAL 注入之前：InstallHal 之后状态机可能立刻读锁定标志，
+     * 若那时 NVS 还没载入，锁定会被误判为 0（安全隐患）。
+     */
+    const bool cfg_ok = app_config_init();
+    ESP_LOGI(kTag, "config init -> %s (ssid=%s)",
+             cfg_ok ? "NVS OK" : "RAM ONLY", app_config_get()->ssid);
+
     /* 2) 事件队列 + HAL 注入 + 状态机 */
     app_evt_queue_init(&g_q);
     InstallHal();
@@ -1010,4 +1057,33 @@ extern "C" void app_main(void) {
     }
 
     ESP_LOGI(kTag, "all tasks started -- protection chain ACTIVE");
+
+    /*
+     * 12) WiFi + 检验网站服务（2026-12-08 新增）
+     *
+     * 目标：让网站真正可用。
+     *   以前网站只有 WebSerial(COM8) 一条路，只能看文本日志、收不到画面、
+     *   也控制不了设备；WebSocket 连真机则根本没实现。
+     *   现在 ESP32 自己起 HTTP+WebSocket 服务：
+     *     http://<IP>/    —— 设备在线页（手机直接打开）
+     *     ws://<IP>/ws    —— 网站通道：推 80×60 热像(5 fps) + 状态(1 Hz)，收 JSON 命令
+     *
+     * 铁律：WiFi 失败只影响网站，绝不影响热像/保护链/屏幕。
+     *   所以这里不 ESP_ERROR_CHECK，失败只打日志继续跑。
+     */
+    {
+        ws_server_set_cmd_handler(WsCmdHandler);
+        ws_server_on_config_changed(WsConfigChanged);
+
+        const app_config_t *cfg = app_config_get();
+        if (wifi_sta_start(cfg->ssid, cfg->pass)) {
+            if (ws_server_start(80)) {
+                ESP_LOGI(kTag, "web server on port 80 (WiFi 连上后访问 http://<IP>/)");
+            } else {
+                ESP_LOGW(kTag, "web server start failed -> 网站不可用, 其余功能正常");
+            }
+        } else {
+            ESP_LOGW(kTag, "WiFi not started -> 网站不可用, 其余功能正常");
+        }
+    }
 }

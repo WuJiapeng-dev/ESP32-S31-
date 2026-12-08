@@ -25,6 +25,9 @@ idf_component_register(
         "${MAIN_DIR}/main.cpp"
         "${MAIN_DIR}/link/uart_link.cpp"
         "${MAIN_DIR}/disp/thermal_preview.c"
+        "${MAIN_DIR}/net/app_config.c"
+        "${MAIN_DIR}/net/wifi_sta.c"
+        "${MAIN_DIR}/net/ws_server.c"
         "${MAIN_DIR}/thermal/thermal_optics.c"
         "${MAIN_DIR}/judge/judge.c"
         "${MAIN_DIR}/protect/power_manager.c"
@@ -44,6 +47,7 @@ idf_component_register(
         "${MAIN_DIR}/link"
         "${MAIN_DIR}/thermal"
         "${MAIN_DIR}/disp"
+        "${MAIN_DIR}/net"
         "${MAIN_DIR}/judge"
         "${MAIN_DIR}/protect"
         "${MAIN_DIR}/audio"
@@ -55,6 +59,10 @@ idf_component_register(
         esp_driver_uart
         esp_driver_gpio
         esp_driver_spi
+        esp_http_server
+        esp_wifi
+        esp_netif
+        esp_event
         esp_driver_i2s
         esp_driver_i2c
         esp_driver_cam

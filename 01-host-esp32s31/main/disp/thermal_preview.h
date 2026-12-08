@@ -48,6 +48,13 @@ esp_err_t thermal_run(void);
 /** 读取最近一次热点快照（任意任务可调，内部加锁，不阻塞取流） */
 void thermal_get_hotspot(thermal_hotspot_t *out);
 
+/** 拷贝最新一帧 160×120 伪彩索引图（加锁快照）；返回 false 表示暂无帧 */
+bool thermal_copy_index(uint8_t *out, uint32_t out_cap);
+
+/** 索引图尺寸（固定 160×120） */
+uint16_t thermal_image_w(void);
+uint16_t thermal_image_h(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -35,6 +35,7 @@ TARGETS = [
     ("docs/接完线怎么用.md", "接完线怎么用"),
     ("docs/网站使用与配置.md", "网站使用与配置"),
     ("docs/架构变更-SPI显示.md", "架构变更-SPI显示"),
+    ("docs/WiFi联网与网站使用.md", "WiFi联网与网站使用"),
     ("docs/提示词/00-索引.md", "00-阅读索引"),
     # 各模块 README
     ("01-host-esp32s31/main/recog/README_01.md", "README_01"),

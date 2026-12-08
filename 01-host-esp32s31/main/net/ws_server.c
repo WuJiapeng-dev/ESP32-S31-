@@ -1,0 +1,446 @@
+#include "ws_server.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app_config.h"
+#include "disp/thermal_preview.h"
+#include "esp_heap_caps.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "net/wifi_sta.h"
+#include "palette_table_esp.h"
+
+static const char *kTag = "WS";
+
+/* ------------------------------------------------------------------ */
+/* 链路帧打包（与 00-shared/include/link_proto.h 完全一致）             */
+/*    A5 5A | type | len_lo len_hi | payload | crc_hi crc_lo            */
+/* ------------------------------------------------------------------ */
+#define LK_MAGIC0 0xA5U
+#define LK_MAGIC1 0x5AU
+#define LK_TYPE_THERMAL 0x01U
+#define LK_TYPE_STATUS  0x02U
+#define LK_HDR 5U
+#define LK_CRC 2U
+
+static uint16_t lk_crc16(const uint8_t *p, size_t n)
+{
+    uint16_t c = 0xFFFFU;
+    for (size_t i = 0; i < n; ++i) {
+        c ^= (uint16_t)((uint16_t)p[i] << 8);
+        for (int b = 0; b < 8; ++b) {
+            c = (c & 0x8000U) ? (uint16_t)((uint16_t)(c << 1) ^ 0x1021U)
+                              : (uint16_t)(c << 1);
+        }
+    }
+    return c;
+}
+
+static size_t lk_pack(uint8_t *out, size_t cap, uint8_t type,
+                      const uint8_t *payload, uint16_t len)
+{
+    const size_t total = LK_HDR + len + LK_CRC;
+    if (out == NULL || cap < total) {
+        return 0;
+    }
+    out[0] = LK_MAGIC0;
+    out[1] = LK_MAGIC1;
+    out[2] = type;
+    out[3] = (uint8_t)(len & 0xFFU);
+    out[4] = (uint8_t)(len >> 8);
+    if (len > 0U && payload != NULL) {
+        memcpy(&out[LK_HDR], payload, len);
+    }
+    const uint16_t crc = lk_crc16(&out[2], (size_t)(1U + 2U + len));
+    out[LK_HDR + len] = (uint8_t)(crc >> 8);
+    out[LK_HDR + len + 1] = (uint8_t)(crc & 0xFFU);
+    return total;
+}
+
+/* ------------------------------------------------------------------ */
+/* 缓冲                                                                */
+/* ------------------------------------------------------------------ */
+#define THERMAL_OUT_W 80
+#define THERMAL_OUT_H 60
+#define THERMAL_OUT_BYTES (THERMAL_OUT_W * THERMAL_OUT_H * 2)   /* 9600 */
+
+static httpd_handle_t s_server = NULL;
+static volatile int s_clients = 0;
+
+/* 索引图快照（160×120）与输出帧（80×60 RGB565）：都放 PSRAM */
+static uint8_t *s_idx = NULL;
+static uint8_t *s_tx = NULL;
+
+/* 命令投递回调（由 main.cpp 注入，避免 net 层依赖 app 层） */
+typedef bool (*ws_cmd_fn_t)(uint8_t cmd, int16_t arg);
+static ws_cmd_fn_t s_cmd_fn = NULL;
+
+/* 阈值/锁定改动的回调（由 main.cpp 注入） */
+typedef void (*ws_cfg_fn_t)(void);
+static ws_cfg_fn_t s_cfg_changed_fn = NULL;
+
+void ws_server_set_cmd_handler(ws_cmd_fn_t fn) { s_cmd_fn = fn; }
+void ws_server_on_config_changed(ws_cfg_fn_t fn) { s_cfg_changed_fn = fn; }
+
+/* ------------------------------------------------------------------ */
+/* 极简 JSON 取值（不做完整解析，只找 key 后的值）                       */
+/* ------------------------------------------------------------------ */
+static bool json_str(const char *js, const char *key, char *out, size_t cap)
+{
+    char pat[40];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(js, pat);
+    if (p == NULL) {
+        return false;
+    }
+    p = strchr(p + strlen(pat), ':');
+    if (p == NULL) {
+        return false;
+    }
+    ++p;
+    while (*p == ' ' || *p == '\t') {
+        ++p;
+    }
+    if (*p != '"') {
+        return false;
+    }
+    ++p;
+    size_t n = 0;
+    while (*p != '\0' && *p != '"' && n + 1 < cap) {
+        out[n++] = *p++;
+    }
+    out[n] = '\0';
+    return n > 0;
+}
+
+static bool json_num(const char *js, const char *key, double *out)
+{
+    char pat[40];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(js, pat);
+    if (p == NULL) {
+        return false;
+    }
+    p = strchr(p + strlen(pat), ':');
+    if (p == NULL) {
+        return false;
+    }
+    *out = strtod(p + 1, NULL);
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 下行推送                                                            */
+/* ------------------------------------------------------------------ */
+/** 把 160×120 索引图 2×2 降采样成 80×60 RGB565（查 256 色调色板） */
+static bool build_thermal_payload(void)
+{
+    if (s_idx == NULL || s_tx == NULL) {
+        return false;
+    }
+    if (!thermal_copy_index(s_idx, 160U * 120U)) {
+        return false;
+    }
+    uint8_t *p = &s_tx[LK_HDR];
+    for (int y = 0; y < THERMAL_OUT_H; ++y) {
+        const uint8_t *r0 = &s_idx[(size_t)(y * 2) * 160U];
+        for (int x = 0; x < THERMAL_OUT_W; ++x) {
+            /* 2×2 取左上角即可：索引图是伪彩，降采样不需要平均 */
+            const uint16_t c = s_palette_esp[r0[x * 2]];
+            *p++ = (uint8_t)(c & 0xFFU);   /* 像素小端 */
+            *p++ = (uint8_t)(c >> 8);
+        }
+    }
+    return true;
+}
+
+/*
+ * 上面的 async 用法需要逐个 fd 发；用 httpd_get_client_list 遍历更稳。
+ * 这里统一用遍历发送，避免依赖 session fd 的取法。
+ */
+static void ws_broadcast(const uint8_t *data, size_t len, httpd_ws_type_t type)
+{
+    if (s_server == NULL) {
+        return;
+    }
+    size_t fds = 8;
+    int client_fds[8] = {0};
+    if (httpd_get_client_list(s_server, &fds, client_fds) != ESP_OK) {
+        return;
+    }
+    httpd_ws_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.type = type;
+    f.payload = (uint8_t *)data;
+    f.len = len;
+    for (size_t i = 0; i < fds; ++i) {
+        if (httpd_ws_get_fd_info(s_server, client_fds[i]) == HTTPD_WS_CLIENT_WEBSOCKET) {
+            (void)httpd_ws_send_frame_async(s_server, client_fds[i], &f);
+        }
+    }
+}
+
+static void push_status(void)
+{
+    if (s_clients <= 0) {
+        return;
+    }
+    thermal_hotspot_t spot;
+    thermal_get_hotspot(&spot);
+
+    uint8_t pl[8];
+    const app_config_t *cfg = app_config_get();
+    /* state：用锁定状态粗略映射（0=正常 7=锁定），与网站状态条对齐 */
+    pl[0] = cfg->locked ? 7U : 0U;
+    const float t = (float)spot.t_max_mc / 100.0f;
+    memcpy(&pl[1], &t, 4);       /* f32 小端 */
+    pl[5] = 0;                    /* station */
+    pl[6] = 0;                    /* relay */
+    pl[7] = 0;                    /* motor */
+
+    uint8_t buf[32];
+    const size_t n = lk_pack(buf, sizeof(buf), LK_TYPE_STATUS, pl, sizeof(pl));
+    if (n > 0U) {
+        ws_broadcast(buf, n, HTTPD_WS_TYPE_BINARY);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 上行命令                                                            */
+/* ------------------------------------------------------------------ */
+static void send_text(const char *s)
+{
+    ws_broadcast((const uint8_t *)s, strlen(s), HTTPD_WS_TYPE_TEXT);
+}
+
+static void handle_text(const char *js)
+{
+    char cmd[24] = {0};
+    if (!json_str(js, "cmd", cmd, sizeof(cmd))) {
+        return;   /* 只有 {"auth":..} 的连接帧，忽略 */
+    }
+
+    if (strcmp(cmd, "stats") == 0) {
+        thermal_hotspot_t spot;
+        thermal_get_hotspot(&spot);
+        wifi_sta_status_t w;
+        wifi_sta_get(&w);
+        char buf[256];
+        snprintf(buf, sizeof(buf),
+                 "{\"stats\":{\"t_max\":%.2f,\"t_min\":%.2f,\"frames\":%u,"
+                 "\"fps\":%.1f,\"ffc\":%d,\"ip\":\"%s\",\"rssi\":%d}}",
+                 (double)spot.t_max_mc / 100.0, (double)spot.t_min_mc / 100.0,
+                 (unsigned)spot.frames, (double)spot.fps_x10 / 10.0,
+                 spot.ffc_done ? 1 : 0, w.ip, (int)w.rssi);
+        send_text(buf);
+        return;
+    }
+
+    if (strcmp(cmd, "wifi") == 0) {
+        char ssid[33] = {0}, pass[65] = {0};
+        if (json_str(js, "ssid", ssid, sizeof(ssid))) {
+            (void)json_str(js, "pass", pass, sizeof(pass));
+            if (app_config_set_wifi(ssid, pass)) {
+                send_text("{\"ok\":true,\"msg\":\"wifi saved, reconnecting\"}");
+                ESP_LOGI(kTag, "wifi config updated via WS, restarting WiFi");
+                /* 重启 WiFi 生效：这里简单粗暴用 ESP 重启，避免动态切配置的状态残留 */
+                vTaskDelay(pdMS_TO_TICKS(300));
+                esp_restart();
+            } else {
+                send_text("{\"ok\":false,\"msg\":\"wifi save failed\"}");
+            }
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"missing ssid\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "thr") == 0) {
+        double warn = 0, cut = 0;
+        if (json_num(js, "warn", &warn) && json_num(js, "cut", &cut)) {
+            if (app_config_set_thresholds((int32_t)(warn * 10.0), (int32_t)(cut * 10.0))) {
+                if (s_cfg_changed_fn) {
+                    s_cfg_changed_fn();
+                }
+                send_text("{\"ok\":true,\"msg\":\"thresholds saved\"}");
+            } else {
+                send_text("{\"ok\":false,\"msg\":\"need 0<warn<cut\"}");
+            }
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"missing warn/cut\"}");
+        }
+        return;
+    }
+
+    /* 其余都是链路命令：映射到 link_proto.h 的 LINK_CMD_* */
+    double arg = 0;
+    (void)json_num(js, "arg", &arg);
+    uint8_t code = 0xFFU;
+    if (strcmp(cmd, "relay") == 0) {
+        code = 10U;                 /* LINK_CMD_KEY_SHORT = 继电器切换请求 */
+    } else if (strcmp(cmd, "motor") == 0) {
+        code = 8U;                  /* LINK_CMD_STOP 前先停，语义由主程序决定 */
+    } else if (strcmp(cmd, "move") == 0) {
+        code = 1U;                  /* LINK_CMD_MOVE */
+    } else if (strcmp(cmd, "dock") == 0) {
+        code = 2U;                  /* LINK_CMD_DOCK */
+    } else if (strcmp(cmd, "stop") == 0) {
+        code = 8U;                  /* LINK_CMD_STOP */
+    }
+
+    if (code == 0xFFU) {
+        send_text("{\"ok\":false,\"msg\":\"unknown cmd\"}");
+        return;
+    }
+    if (s_cmd_fn == NULL || !s_cmd_fn(code, (int16_t)arg)) {
+        send_text("{\"ok\":false,\"msg\":\"cmd rejected\"}");
+        return;
+    }
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"ok\":true,\"msg\":\"cmd %s accepted\"}", cmd);
+    send_text(buf);
+}
+
+/* ------------------------------------------------------------------ */
+/* HTTP / WS 处理                                                      */
+/* ------------------------------------------------------------------ */
+static esp_err_t ws_handler(httpd_req_t *req)
+{
+    if (req->method == HTTP_GET) {
+        ESP_LOGI(kTag, "client handshake done (fd=%d)", httpd_req_to_sockfd(req));
+        ++s_clients;
+        return ESP_OK;
+    }
+
+    httpd_ws_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.type = HTTPD_WS_TYPE_TEXT;
+
+    esp_err_t err = httpd_ws_recv_frame(req, &f, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (f.len == 0 || f.len > 512) {
+        return ESP_OK;
+    }
+    uint8_t *buf = calloc(1, f.len + 1);
+    if (buf == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    f.payload = buf;
+    err = httpd_ws_recv_frame(req, &f, f.len);
+    if (err == ESP_OK && f.type == HTTPD_WS_TYPE_TEXT) {
+        buf[f.len] = '\0';
+        handle_text((const char *)buf);
+    } else if (err == ESP_OK && f.type == HTTPD_WS_TYPE_CLOSE) {
+        if (s_clients > 0) {
+            --s_clients;
+        }
+    }
+    free(buf);
+    return ESP_OK;
+}
+
+static const char kIndexHtml[] =
+    "<!doctype html><meta charset=utf-8>"
+    "<meta name=viewport content='width=device-width,initial-scale=1'>"
+    "<title>Thermal Guard</title>"
+    "<style>body{font-family:sans-serif;background:#111;color:#eee;margin:16px}"
+    "h2{color:#4fc3f7}code{background:#222;padding:2px 6px;border-radius:4px}"
+    "a{color:#4fc3f7}</style>"
+    "<h2>Thermal Guard 设备在线</h2>"
+    "<p>WebSocket 通道：<code>ws://<span id=ip></span>/ws</code></p>"
+    "<p>用检验网站（03-web-verify）把地址填成上面这个即可看热像、下发命令。</p>"
+    "<p>本页由 ESP32 直接提供，不依赖电脑。</p>"
+    "<script>document.getElementById('ip').textContent=location.hostname;</script>";
+
+static esp_err_t index_handler(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    return httpd_resp_send(req, kIndexHtml, HTTPD_RESP_USE_STRLEN);
+}
+
+/* ------------------------------------------------------------------ */
+/* 推送任务                                                            */
+/* ------------------------------------------------------------------ */
+static void push_task(void *)
+{
+    uint32_t last_status = 0;
+    const uint32_t now0 = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    (void)now0;
+    for (;;) {
+        const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
+        if (s_clients > 0) {
+            /* 热像 5 fps */
+            static uint32_t last_thermal = 0;
+            if ((now - last_thermal) >= 200U) {
+                last_thermal = now;
+                if (build_thermal_payload()) {
+                    uint8_t tmp[LK_HDR + LK_CRC + 4];
+                    (void)tmp;
+                    size_t total = lk_pack(s_tx, 64U + THERMAL_OUT_BYTES, LK_TYPE_THERMAL,
+                                           &s_tx[LK_HDR], THERMAL_OUT_BYTES);
+                    if (total > 0U) {
+                        ws_broadcast(s_tx, total, HTTPD_WS_TYPE_BINARY);
+                    }
+                }
+            }
+            /* 状态 1 Hz */
+            if ((now - last_status) >= 1000U) {
+                last_status = now;
+                push_status();
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 启动                                                                */
+/* ------------------------------------------------------------------ */
+bool ws_server_start(uint16_t port)
+{
+    s_idx = heap_caps_malloc(160U * 120U, MALLOC_CAP_SPIRAM);
+    s_tx = heap_caps_malloc(64U + THERMAL_OUT_BYTES, MALLOC_CAP_SPIRAM);
+    if (s_idx == NULL || s_tx == NULL) {
+        ESP_LOGE(kTag, "PSRAM alloc failed (idx=%p tx=%p)", (void *)s_idx, (void *)s_tx);
+        return false;
+    }
+
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.server_port = port;
+    cfg.max_open_sockets = 4;
+    cfg.lru_purge_enable = true;
+
+    if (httpd_start(&s_server, &cfg) != ESP_OK) {
+        ESP_LOGE(kTag, "httpd_start failed (port %u)", (unsigned)port);
+        return false;
+    }
+
+    httpd_uri_t uri_index = {
+        .uri = "/", .method = HTTP_GET, .handler = index_handler, .user_ctx = NULL};
+    httpd_uri_t uri_ws = {
+        .uri = "/ws", .method = HTTP_GET, .handler = ws_handler, .user_ctx = NULL,
+        .is_websocket = true};
+
+    (void)httpd_register_uri_handler(s_server, &uri_index);
+    if (httpd_register_uri_handler(s_server, &uri_ws) != ESP_OK) {
+        ESP_LOGE(kTag, "register /ws failed");
+        return false;
+    }
+
+    (void)xTaskCreate(push_task, "ws_push", 4096, NULL, 3, NULL);
+
+    ESP_LOGI(kTag, "HTTP+WS server on port %u : /  and  /ws", (unsigned)port);
+    return true;
+}
+
+bool ws_server_has_client(void) { return s_clients > 0; }
+int ws_server_client_count(void) { return s_clients; }

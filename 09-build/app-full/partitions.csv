@@ -1,0 +1,22 @@
+# 电路板过热保护器 · 分区表（16MB flash）
+#
+# ============================================================================
+# 为什么用自定义分区表（2026-12-08）
+# ============================================================================
+# 加入 WiFi + HTTP/WebSocket 服务端后，固件从 ~0x79000 涨到 ~0x13abe0（1.23 MB），
+# 超过 IDF 内置 partitions_singleapp.csv 的 factory 1 MB 上限，链接期报
+#   "app partition is too small for binary ... overflow 0x3abe0"
+#
+# 本板 flash 有 16 MB，完全放得下，因此自定义：
+#   · factory 给到 4 MB（留足后续加 ESP-SR 语音模型、字体、网页资源）
+#   · app 起始仍为 0x10000 —— 与现有 flash_args / 烧录脚本保持一致，无需改动
+#   · nvs 保持 0x6000（24 KB）：WiFi PHY 校准数据 + 本工程配置都放这里
+#
+# 注意：改分区表后必须整片烧录（含 partition-table.bin），
+#       已有 NVS 内容会被保留（nvs 起始偏移未变）。
+# ============================================================================
+
+# Name,     Type, SubType,  Offset,   Size,     Flags
+nvs,        data, nvs,      0x9000,   0x6000,
+phy_init,   data, phy,      0xf000,   0x1000,
+factory,    app,  factory,  0x10000,  0x400000,
