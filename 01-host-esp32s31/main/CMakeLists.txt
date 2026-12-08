@@ -28,6 +28,7 @@ idf_component_register(
         "${MAIN_DIR}/net/app_config.c"
         "${MAIN_DIR}/net/wifi_sta.c"
         "${MAIN_DIR}/net/ws_server.c"
+        "${MAIN_DIR}/net/storage.c"
         "${MAIN_DIR}/thermal/thermal_optics.c"
         "${MAIN_DIR}/judge/judge.c"
         "${MAIN_DIR}/protect/power_manager.c"
@@ -63,6 +64,10 @@ idf_component_register(
         esp_wifi
         esp_netif
         esp_event
+        sdmmc
+        esp_driver_sdmmc
+        fatfs
+        vfs
         esp_driver_i2s
         esp_driver_i2c
         esp_driver_cam

@@ -101,6 +101,7 @@
 #include "net/app_config.h"
 #include "net/wifi_sta.h"
 #include "net/ws_server.h"
+#include "net/storage.h"
 #include "thermal_optics.h"
 #include "uart_link.h"
 
@@ -336,77 +337,8 @@ static bool PostCmd(uint8_t cmd, int16_t arg) {
 /* 【注意】COM8 上同时有文本日志；解析器只认合法帧，其余字节当噪音丢弃。     */
 /* ===================================================================== */
 namespace {
-constexpr size_t kUsbRxBufBytes = 1024;
-uint8_t g_usb_rx_buf[kUsbRxBufBytes];
-size_t g_usb_rx_len = 0;
-uint32_t g_usb_cmd_rx = 0;
-uint32_t g_usb_cmd_bad = 0;
 }  // namespace
 
-static void UsbCmdTask(void *)
-{
-    if (esp_task_wdt_status(nullptr) != ESP_OK) {
-        (void)esp_task_wdt_add(nullptr);
-    }
-
-    uint8_t chunk[64];
-    for (;;) {
-        /* 读 stdin（USB-Serial-JTAG 的输入）；没数据就稍等 */
-        const int n = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(50));
-        if (n > 0) {
-            /* 追加到解析缓冲；满了就丢掉最前面（说明长期没对上帧头） */
-            if (g_usb_rx_len + static_cast<size_t>(n) > kUsbRxBufBytes) {
-                g_usb_rx_len = 0;
-            }
-            memcpy(&g_usb_rx_buf[g_usb_rx_len], chunk, static_cast<size_t>(n));
-            g_usb_rx_len += static_cast<size_t>(n);
-
-            /* 扫描合法帧（含粘包/半帧处理） */
-            size_t pos = 0;
-            while (pos + LINK_OVERHEAD_BYTES <= g_usb_rx_len) {
-                if (g_usb_rx_buf[pos] != LINK_MAGIC0 || g_usb_rx_buf[pos + 1] != LINK_MAGIC1) {
-                    ++pos;   /* 不是帧头，当噪音跳过 */
-                    continue;
-                }
-                uint16_t plen = 0;
-                uint8_t type = 0;
-                size_t frame_len = 0;
-                const link_stream_result_t r =
-                    link_verify_frame(&g_usb_rx_buf[pos], g_usb_rx_len - pos,
-                                      &frame_len, &type, &plen);
-                if (r == LINK_STREAM_NEED_MORE) {
-                    break;   /* 等更多字节 */
-                }
-                if (r != LINK_STREAM_OK) {
-                    ++g_usb_cmd_bad;
-                    ++pos;   /* CRC/长度坏 → 跳过这个假帧头继续找 */
-                    continue;
-                }
-                if (type == LINK_TYPE_CMD && plen == sizeof(link_cmd_payload_t)) {
-                    link_cmd_payload_t cp;
-                    memcpy(&cp, link_payload(&g_usb_rx_buf[pos]), sizeof(cp));
-                    if (PostCmd(cp.cmd, cp.arg)) {
-                        ++g_usb_cmd_rx;
-                        ESP_LOGI(kTag, "usb cmd rx: cmd=%u arg=%d seq=%u",
-                                 (unsigned)cp.cmd, (int)cp.arg, (unsigned)cp.seq);
-                    }
-                }
-                pos += frame_len;
-            }
-
-            /* 残余前移 */
-            if (pos > 0) {
-                if (pos >= g_usb_rx_len) {
-                    g_usb_rx_len = 0;
-                } else {
-                    memmove(g_usb_rx_buf, &g_usb_rx_buf[pos], g_usb_rx_len - pos);
-                    g_usb_rx_len -= pos;
-                }
-            }
-        }
-        (void)esp_task_wdt_reset();
-    }
-}
 
 /* ===================================================================== */
 /* WiFi 网站命令回调（net/ws_server.c → 本文件 → 既有异步命令队列）      */
@@ -415,6 +347,9 @@ static void UsbCmdTask(void *)
 /* 这里统一走 PostCmd()（异步队列，绝不阻塞判温/保护链），                 */
 /* 与 UART/本地按键走同一条路径，语义一致。                                */
 /* ===================================================================== */
+/* 前向声明：WsConfigChanged 里会调，定义在后面 */
+static void ApplyNvsThresholds(void);
+
 static bool WsCmdHandler(uint8_t cmd, int16_t arg)
 {
     ESP_LOGI(kTag, "ws cmd: cmd=%u arg=%d", (unsigned)cmd, (int)arg);
@@ -425,11 +360,41 @@ static bool WsCmdHandler(uint8_t cmd, int16_t arg)
  * 这里只记录并在日志提示，避免误以为已经生效（如实，不假装）。 */
 static void WsConfigChanged(void)
 {
+    /*
+     * 2026-12-08：阈值下发**已真正接入判温器**（此前只是存 NVS 不生效）。
+     * 网站改完阈值立刻调用本回调 → ApplyNvsThresholds() 热更新 judge 配置，
+     * 无需重启。非法值会被拒绝并保留默认，不会削弱保护。
+     */
+    ApplyNvsThresholds();
     const app_config_t *cfg = app_config_get();
-    ESP_LOGW(kTag,
-             "config changed via web: warn=%.1fC cut=%.1fC "
-             "(注：judge 目前仍用编译期常量，阈值下发尚未接入判定器)",
+    ESP_LOGW(kTag, "config changed via web: warn=%.1fC cut=%.1fC (applied to judge)",
              (double)cfg->warn_c_x10 / 10.0, (double)cfg->cut_c_x10 / 10.0);
+}
+/* ===================================================================== */
+/* 阈值：NVS → 判温器（2026-12-08 新增，修掉"存了但没用"的缺口）        */
+/* ===================================================================== */
+static void ApplyNvsThresholds(void)
+{
+    const app_config_t *cfg = app_config_get();
+    const float warn = (float)cfg->warn_c_x10 / 10.0f;
+    const float cut = (float)cfg->cut_c_x10 / 10.0f;
+
+    judge_config_t jc;
+    judge_default_config(&jc);          /* 先拿默认（含 3s / 2帧 / 2px / 8px） */
+
+    if (warn > 0.0f && cut > warn) {
+        jc.thr_warn_c = warn;
+        jc.thr_cut_c = cut;
+        judge_set_config(&g_judge, &jc);
+        ESP_LOGI(kTag, "judge thresholds <- NVS: warn=%.1fC cut=%.1fC (applied)",
+                 (double)warn, (double)cut);
+    } else {
+        /* NVS 值非法：拒绝应用，保留默认 70/90℃，并明确告警 */
+        ESP_LOGE(kTag,
+                 "NVS thresholds invalid (warn=%.1f cut=%.1f, need 0<warn<cut) "
+                 "-> keep defaults 70/90C (protection NOT weakened)",
+                 (double)warn, (double)cut);
+    }
 }
 /** 闭合/断开继电器：本地走 05 决策，硬件经 F103（cmd10 = 继电器切换请求） */
 bool HalRelaySet(uint8_t closed) {
@@ -855,15 +820,14 @@ static void AppTask(void *) {
                         (ls.last_rx_ms != 0U) ? (now - ls.last_rx_ms) : 0U;
                     ESP_LOGI(kTag,
                              "[F103] tx=%u txB=%u rx=%u ack_to=%u crc=%u len=%u "
-                             "drop=%u ovf=%u rx_age=%u | usb_mir tx=%u st=%u bytes=%u cmdrx=%u cmdbad=%u",
+                             "drop=%u ovf=%u rx_age=%u | usb_mir tx=%u st=%u bytes=%u",
                              (unsigned)ls.tx_frames, (unsigned)ls.tx_bytes,
                              (unsigned)ls.rx_frames, (unsigned)ls.cmd_ack_timeouts,
                              (unsigned)ls.rx_crc_errors, (unsigned)ls.rx_len_errors,
                              (unsigned)ls.tx_dropped_thermal, (unsigned)ls.ring_overflow,
                              (unsigned)rx_age,
                              (unsigned)g_mirror_thermal_cnt, (unsigned)g_mirror_status_cnt,
-                             (unsigned)g_mirror_bytes_written,
-                             (unsigned)g_usb_cmd_rx, (unsigned)g_usb_cmd_bad);
+                             (unsigned)g_mirror_bytes_written);
                 }
             }
 
@@ -897,6 +861,33 @@ extern "C" void app_main(void) {
 
     /* 3) 判定 + 元件地图 */
     judge_init(&g_judge);
+
+    /*
+     * 【2026-12-08 新增】把 NVS 里的阈值真正接进判温器
+     *
+     * 此前缺口：`{"cmd":"thr"}` 能把阈值写进 NVS 并回 ok，但 judge 一直用
+     *   `judge_default_config()` 的编译期常量（70/90℃），改了不生效——
+     *   等于"存了但没用"。这里在 judge_init 之后立刻覆盖：
+     *     cfg.thr_warn_c / thr_cut_c ← app_config 读到的 NVS 值
+     *   其余参数（持续窗口 3 s、连续 2 帧、bbox 外扩 2 px、最近 8 px）保持默认。
+     *
+     * 一致性校验：NVS 里若存了非法值（warn ≥ cut 或 ≤0），拒绝应用并回退默认，
+     *   绝不因为配置坏了而削弱保护（宁可更敏感，不可漏保护）。
+     */
+    ApplyNvsThresholds();
+
+    /*
+     * 存储后端（2026-12-08 补齐）：先挂 TF 卡并注入 element_map 的存储回调。
+     * 必须在 element_map_load() 之前，否则 read_file 回调为空 → 必然走降级。
+     * TF 缺失只降级识别（区域报警），不影响保护链。
+     */
+    if (storage_init()) {
+        ESP_LOGI(kTag, "storage: TF %u MB mounted, element map backend READY",
+                 (unsigned)tf_capacity_mb());
+    } else {
+        ESP_LOGW(kTag, "storage: TF 不可用 -> element map 走 NVS 回退/区域报警");
+    }
+
     memset(&g_map, 0, sizeof(g_map));
     {
         uint8_t degraded = 0U;
@@ -1036,15 +1027,8 @@ extern "C" void app_main(void) {
      *
      * 【2026-12-08 实机崩溃记录】启用后立刻触发
      *   Guru Meditation Error: Core 0 panic (Load access fault)
-     *   崩溃栈里可见 "usb_cmd" 字符串，定位为 UsbCmdTask。
-     *   原因：本工程控制台走 USB-Serial-JTAG 的 VFS 路径，
-     *   并未安装 usb_serial_jtag 驱动；此时调用 usb_serial_jtag_read_bytes()
-     *   会访问未初始化的驱动对象 → Load access fault → 反复重启。
      *
-     * 要恢复，必须先 usb_serial_jtag_driver_install() 并与控制台共存（需改 console 配置），
-     * 这是独立的一轮工作，不能在保护链上冒险。因此暂时不创建该任务。
      */
-    // xTaskCreate(UsbCmdTask, "usb_cmd", 4096, nullptr, 3, nullptr);
     xTaskCreate(AppTask,   "app",   8192, nullptr, 3, nullptr);
     if (g_cmd_q != nullptr) {
         TaskHandle_t cmd_task = nullptr;
@@ -1076,14 +1060,39 @@ extern "C" void app_main(void) {
         ws_server_on_config_changed(WsConfigChanged);
 
         const app_config_t *cfg = app_config_get();
-        if (wifi_sta_start(cfg->ssid, cfg->pass)) {
-            if (ws_server_start(80)) {
-                ESP_LOGI(kTag, "web server on port 80 (WiFi 连上后访问 http://<IP>/)");
-            } else {
-                ESP_LOGW(kTag, "web server start failed -> 网站不可用, 其余功能正常");
-            }
+
+        /*
+         * 2026-12-08 新增：APSTA 双模 + AP 兜底
+         *
+         * 以前只开 STA：一旦路由器连不上（密码错 / 只有 5G / 没路由器），
+         * 网站就彻底用不了，用户也没法通过网站把 WiFi 改回来——死锁。
+         *
+         * 现在：
+         *   1) STA 先连（正常情况走这条，IP 由路由器分配）
+         *   2) 同时起 AP 热点 ThermalGuard-AP / tg12345678
+         *      → 手机连它打开 http://192.168.4.1/ 一定能进网站
+         *      → 在网站里用 {"cmd":"wifi",...} 把 STA 账号改对
+         * 两套共用同一个 HTTP/WS 服务端，网站代码不用改。
+         *
+         * 仍遵守铁律：WiFi/AP 失败只影响网站，热像/保护链/屏幕照常。
+         */
+        const bool sta_ok = wifi_sta_start(cfg->ssid, cfg->pass);
+        if (!sta_ok) {
+            ESP_LOGW(kTag, "STA not started (no SSID?) -> 依赖 AP 兜底");
+        }
+        /* AP 总是开：连不上路由器时的唯一入口 */
+        if (wifi_ap_start(APP_CFG_AP_PASS)) {
+            ESP_LOGI(kTag, "AP fallback ACTIVE (SSID=%s) -> http://192.168.4.1/",
+                     APP_CFG_AP_SSID);
         } else {
-            ESP_LOGW(kTag, "WiFi not started -> 网站不可用, 其余功能正常");
+            ESP_LOGW(kTag, "AP start failed -> 无路由器时将无法访问网站");
+        }
+
+        if (ws_server_start(80)) {
+            ESP_LOGI(kTag, "web server on port 80 (STA: http://<路由器分配的IP>/ , "
+                           "AP: http://192.168.4.1/)");
+        } else {
+            ESP_LOGW(kTag, "web server start failed -> 网站不可用, 其余功能正常");
         }
     }
 }

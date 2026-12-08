@@ -36,6 +36,23 @@ typedef struct {
 /** 初始化并开始连接（非阻塞）。ssid/pass 为空则不启动 */
 bool wifi_sta_start(const char *ssid, const char *pass);
 
+/*
+ * AP 兜底模式（2026-12-08 新增）
+ *
+ * 场景：没有路由器 / 密码错 / 5G 频段连不上 —— 此时 STA 永远连不上，
+ *   网站就彻底用不了。为杜绝这种情况，起一个自己的热点：
+ *     SSID: ThermalGuard-AP   密码: 见 APP_CFG_AP_PASS（默认 tg12345678）
+ *   手机/电脑连这个热点 → 打开 http://192.168.4.1/ 直接用网站。
+ *
+ * 工作方式：WIFI_MODE_APSTA —— 同时跑 AP 与 STA。
+ *   有路由器时仍优先走 STA（IP 由路由器分配）；无路由器时用户连 AP。
+ *   AP 与 STA 共用同一套 HTTP/WS 服务端，无需改网站代码。
+ */
+bool wifi_ap_start(const char *ap_pass);
+
+/** 是否 AP 已启动（供日志与网站提示） */
+bool wifi_ap_is_started(void);
+
 /** 查询状态 */
 void wifi_sta_get(wifi_sta_status_t *out);
 

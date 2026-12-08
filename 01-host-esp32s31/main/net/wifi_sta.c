@@ -1,5 +1,7 @@
 #include "wifi_sta.h"
 
+#include "app_config.h"
+
 #include <string.h>
 
 #include "esp_event.h"
@@ -145,3 +147,84 @@ bool wifi_sta_is_connected(void)
 {
     return s_st.connected;
 }
+/* ===================================================================== */
+/* AP 兜底热点（2026-12-08 新增）                                        */
+/*                                                                        */
+/* 为什么要它：STA 连不上路由器（密码错 / 只有 5G / 没路由器）时，        */
+/*   网站就彻底用不了。AP 兜底让用户总能连上板子把它配置好。               */
+/*                                                                        */
+/* 实现：WIFI_MODE_APSTA 同时开 AP+STA。                                  */
+/*   已 init 过的环境（wifi_sta_start 先跑过）只改模式与 AP 配置；          */
+/*   没 init 过（要求只开 AP）则完整初始化一遍。                          */
+/* ===================================================================== */
+static bool s_ap_started = false;
+
+bool wifi_ap_start(const char *ap_pass)
+{
+    if (s_ap_started) {
+        return true;
+    }
+
+    /* 若 STA 未曾初始化，这里补齐网络底座与 WiFi 初始化 */
+    if (!s_started) {
+        ESP_ERROR_CHECK(esp_netif_init());
+        esp_err_t e = esp_event_loop_create_default();
+        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
+            ESP_LOGE(kTag, "event loop: %s", esp_err_to_name(e));
+            return false;
+        }
+        wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
+        e = esp_wifi_init(&ic);
+        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
+            ESP_LOGE(kTag, "esp_wifi_init: %s", esp_err_to_name(e));
+            return false;
+        }
+    }
+
+    if (esp_netif_create_default_wifi_ap() == NULL) {
+        ESP_LOGW(kTag, "create default wifi ap netif failed (可能已创建过)");
+    }
+
+    wifi_config_t ap;
+    memset(&ap, 0, sizeof(ap));
+    strncpy((char *)ap.ap.ssid, APP_CFG_AP_SSID, sizeof(ap.ap.ssid) - 1);
+    ap.ap.ssid_len = (uint8_t)strlen(APP_CFG_AP_SSID);
+    strncpy((char *)ap.ap.password, ap_pass ? ap_pass : APP_CFG_AP_PASS,
+            sizeof(ap.ap.password) - 1);
+    ap.ap.channel = 6;                       /* 避开最拥挤的 1/11 */
+    ap.ap.max_connection = 4;
+    ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    ap.ap.pmf_cfg.required = false;
+
+    /* APSTA：有路由器时 STA 照常工作，没有也能靠 AP 连上 */
+    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+    if (err == ESP_OK) {
+        err = esp_wifi_set_config(WIFI_IF_AP, &ap);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "AP config failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    if (!s_started) {
+        s_should_retry = true;
+        s_started = true;
+        err = esp_wifi_start();
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "esp_wifi_start(AP) failed: %s", esp_err_to_name(err));
+            s_started = false;
+            return false;
+        }
+    }
+
+    s_ap_started = true;
+    ESP_LOGI(kTag, "========================================");
+    ESP_LOGI(kTag, " WiFi AP ready: SSID=\"%s\"  pass=\"%s\"",
+             APP_CFG_AP_SSID, ap_pass ? ap_pass : APP_CFG_AP_PASS);
+    ESP_LOGI(kTag, " 手机连该热点后打开: http://192.168.4.1/");
+    ESP_LOGI(kTag, " WebSocket: ws://192.168.4.1/ws");
+    ESP_LOGI(kTag, "========================================");
+    return true;
+}
+
+bool wifi_ap_is_started(void) { return s_ap_started; }

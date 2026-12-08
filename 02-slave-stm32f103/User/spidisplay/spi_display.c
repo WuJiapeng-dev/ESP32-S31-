@@ -27,6 +27,7 @@
  * ========================================================================== */
 
 #include <stdbool.h>
+#include <string.h>
 
 #include "stm32f10x.h"
 #include "delay.h"
@@ -365,4 +366,29 @@ void spi_display_stats(uint16_t *ok, uint16_t *timeout, uint16_t *magic,
     if (xor_err) *xor_err = n_xor;
     if (row_err) *row_err = n_row;
     if (frames) *frames = n_frame;
+}
+/* 底部状态条（2026-12-08 新增）
+ *
+ * 参考实现只画「铁红」+ 图像，屏幕上没有模式/继电器/温度数字。
+ * 本工程 F103 仍从 UART 收 S31 状态帧，所以把状态画在图像下方黑区：
+ *   横屏(dir 0/2)：图像 y=70..189，190 以下是黑区
+ *   竖屏(dir 1/3)：图像 y=40..199，200 以下是黑区
+ * 统一画在 y=205，只刷这块 20px 高的黑区，不碰图像，因此不撕裂。
+ */
+static char s_st_line[40];
+
+void spi_display_set_status(const char *line)
+{
+    if (line == 0) {
+        return;
+    }
+    /* 内容没变就不重画：图像每帧都在刷，状态文字不必跟着刷 */
+    if (strncmp(s_st_line, line, sizeof(s_st_line) - 1) == 0) {
+        return;
+    }
+    strncpy(s_st_line, line, sizeof(s_st_line) - 1);
+    s_st_line[sizeof(s_st_line) - 1] = '\0';
+
+    LCD_FillArea(0, 205, LCD_WIDTH, 20, BLACK);
+    (void)LCD_ShowStringAtC(2, 205, s_st_line, WHITE, BLACK, 1);
 }

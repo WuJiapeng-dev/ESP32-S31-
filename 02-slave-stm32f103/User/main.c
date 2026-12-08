@@ -33,6 +33,7 @@
 static display_status_t s_status;
 static uint32_t s_last_status_tx_ms = 0;
 static uint32_t s_last_key_ms = 0;
+static uint32_t s_last_display_ms = 0;   /* 底部状态条刷新计时（1 Hz） */
 
 /* 热像帧 / 可见光帧行缓冲（F103 20 KB RAM：热像帧 9600 B 由 link 模块缓存，
  * 显示时直接读 link_get_thermal_view()，无需二次拷贝） */
@@ -315,6 +316,36 @@ void app_loop(uint32_t now_ms)
      *   若这里再加限帧，反而会因为错过 READY 时序而丢行。
      */
     (void)spi_display_poll();
+
+    /*
+     * 5b. 底部状态条（1 Hz）
+     *
+     * 参考实现屏上只有「铁红」+ 图像，看不到模式/继电器/温度。
+     * 本工程 F103 一直从 UART 收 S31 的状态帧（0x02），这里把状态画到
+     * 图像下方黑区，一行文本即可，不遮挡热像。
+     *
+     * 内容：模式 + 继电器 + 电机 + 温度（S31 状态帧给的 t_max）
+     * 例：  "IDLE R0 M0 T=27.3C"
+     */
+    if (timebase_expired(s_last_display_ms, 1000U)) {
+        s_last_display_ms = now_ms;
+        char line[40];
+        const int t10 = (int)(s_status.t_max * 10.0f);
+        const char *mode = "IDLE";
+        switch (s_status.mode) {
+        case DISP_MODE_MONITOR:  mode = "MONITOR"; break;
+        case DISP_MODE_ALARM:    mode = "ALARM";   break;
+        case DISP_MODE_CUTOFF:   mode = "CUTOFF";  break;
+        case DISP_MODE_DEGRADED: mode = "DEGRAD";  break;
+        case DISP_MODE_RECOG:    mode = "RECOG";   break;
+        default:                 mode = "IDLE";    break;
+        }
+        snprintf(line, sizeof(line), "%s R%u M%u T=%d.%dC",
+                 mode,
+                 (unsigned)s_status.relay, (unsigned)s_status.motor_pwr,
+                 t10 / 10, (t10 % 10) < 0 ? -(t10 % 10) : (t10 % 10));
+        spi_display_set_status(line);
+    }
 }
 
 /* ===================================================================== */

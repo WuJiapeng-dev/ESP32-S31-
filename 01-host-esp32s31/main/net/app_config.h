@@ -37,6 +37,10 @@ extern "C" {
 #define APP_CFG_PASS_MAX   65
 #define APP_CFG_DEFAULT_SSID "ThermalGuard"
 #define APP_CFG_DEFAULT_PASS "12345678"
+
+/* AP 兜底热点（无路由器时用；手机连它打开 http://192.168.4.1/） */
+#define APP_CFG_AP_SSID   "ThermalGuard-AP"
+#define APP_CFG_AP_PASS   "tg12345678"
 #define APP_CFG_DEFAULT_WARN_X10 700
 #define APP_CFG_DEFAULT_CUT_X10  900
 

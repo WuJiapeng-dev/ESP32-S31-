@@ -17,6 +17,9 @@ void spi_display_init(void);
 /* 轮询一步：返回 1 表示画了一行，0 表示没收到有效包 */
 int spi_display_poll(void);
 
+/* 底部状态条：传一行文本（如 "IDLE R0 T=27.3C"），内容不变则不重画 */
+void spi_display_set_status(const char *line);
+
 /* 统计查询（调试用），任一指针可为 NULL */
 void spi_display_stats(uint16_t *ok, uint16_t *timeout, uint16_t *magic,
                        uint16_t *xor_err, uint16_t *row_err, uint16_t *frames);

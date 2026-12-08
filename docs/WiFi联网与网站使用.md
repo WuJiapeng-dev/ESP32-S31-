@@ -242,3 +242,52 @@ ESP32: Project build complete.
        thermal_guard_s31_full.bin = 0x13abe0 字节（1.23 MB）
        最小 app 分区 0x400000，剩余 0x2c5420（69%）
 ```
+
+---
+
+## 十、AP 兜底热点（2026-12-08 新增，无路由器也能用）
+
+STA 连不上路由器（密码错 / 只有 5G / 根本没路由器）时，设备会**自己开热点**：
+
+| 项 | 值 |
+| --- | --- |
+| SSID | `ThermalGuard-AP` |
+| 密码 | `tg12345678` |
+| 设备页 | `http://192.168.4.1/` |
+| WebSocket | `ws://192.168.4.1/ws` |
+
+工作方式：`WIFI_MODE_APSTA` —— STA 与 AP 同时跑。
+- 有路由器 → 优先用 STA（IP 由路由器分配，能上网）
+- 无路由器 → 手机/电脑连 `ThermalGuard-AP`，打开 192.168.4.1 照样能用网站
+- 两套共用同一个 HTTP/WS 服务端，网站代码无需改动
+
+**典型用法**：AP 连上后，在网站里发 `{"cmd":"wifi","ssid":"..","pass":".."}` 把 STA 账号改对，
+设备重启后就能走 STA。
+
+---
+
+## 十一、TF 卡与元件地图（2026-12-08 补齐）
+
+此前 `element_map_load()` 因为**从未注入存储后端**，第一行就失败，
+永远走 "element map not found -> region-only alarm mode" 降级。
+
+现在 `net/storage.c` 补齐：
+
+| 项 | 实现 |
+| --- | --- |
+| 挂载 | SDMMC 4-bit（CLK=IO24 CMD=IO25 D0=IO20 D1=IO21 D2=IO22 D3=IO23）→ `/sdcard` |
+| 地图路径 | `/sdcard/map.json`（主）；NVS `map_cache`（回退，§11.4） |
+| 写入原子性 | 写 `.tmp` → rename 覆盖（断电不留半文件） |
+| 失败处理 | TF 缺失只降级识别为"区域报警"，**不影响保护链** |
+
+串口日志：
+```
+I STORAGE: TF mounted at /sdcard: <卡名> 15200 MB, 4-bit @ 20000 kHz
+I STORAGE: found /sdcard/map.json (1234 bytes)
+I APP: element map loaded: 12 items, degraded=0
+```
+
+若没插卡：
+```
+W STORAGE: TF mount failed: ESP_ERR_TIMEOUT -> 元件地图走 NVS 回退/区域报警（保护链不受影响）
+```
