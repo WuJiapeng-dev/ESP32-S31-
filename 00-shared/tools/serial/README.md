@@ -31,3 +31,27 @@
 ## 依赖
 
 `python -m pip install pyserial`。bat 仅 ASCII 参数；中文日志由 python 侧 UTF-8 输出。
+
+---
+
+## 编码与 Python 输出（2026-12-08 更新）
+
+- 本目录 3 个 `.bat` 已统一 **UTF-8（无 BOM）+ CRLF + `chcp 65001`**（原为 GBK + chcp 936）。
+- 三个脚本都注入了：
+  ```
+  set PYTHONUTF8=1
+  set PYTHONIOENCODING=utf-8
+  ```
+  原因：控制台切到 65001 后，Python 3 在 Windows 仍按 ANSI(GBK) 写 stdout，
+  中文会被控制台按 UTF-8 误解 → 乱码（实测"通信端口 (COM1)"显示为乱码，已修）。
+- 解释器探测顺序不变：`SERIAL_PYTHON` > ESP-IDF venv > PATH 中能 `import serial` 的 python。
+
+## 输出格式（本版）
+
+- ESP32 日志里现在每秒会出现两行统计（不再刷原始 PCM）：
+  ```
+  I AUDIO: [MIC] 1s bytes=16000 rms0=... rms1=... peak0=... peak1=... err=0
+  I APP: [THERMAL] state=... frames=... t_max=... dropped=... fps=... stream=...
+         raw[min= max= p995=] outlier=N disc=N reconn=N
+  ```
+- 麦克风声道是**交叉**的：`ch0 = codec MIC1 = board MIC2`，`ch1 = codec MIC2 = board MIC1`。

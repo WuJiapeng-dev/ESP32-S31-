@@ -165,12 +165,33 @@ def convert(src, out):
     raw = open(src, encoding="utf-8").read()
     doc = Document()
 
+    # ---------------------------------------------------------------
+    # 版式：默认 A4 纵向；若文档里有「宽表」（列数 >= 6），自动改 A4 横向
+    #
+    # 【为什么】接线表这类文档有 6~8 列的表格，纵向 A4 可用宽只有 18 cm，
+    #   列会挤成一团。任务要求「A4 横向、表格零溢出」，故按内容自适应：
+    #   任意一张表 >= kWideTableCols 列 → 整篇用横向（29.7×21.0 cm，可用 26.7 cm），
+    #   保证每一张表都能完整铺开，不会因为个别表变宽就把别的表压扁。
+    # ---------------------------------------------------------------
+    kLandscape = any(
+        len([c for c in ln.strip().strip("|").split("|")]) >= 6
+        for ln in raw.split("\n")
+        if ln.strip().startswith("|") and ln.strip().endswith("|")
+        and not re.fullmatch(r"[\s|:\-]+", ln.strip())
+    )
+    if kLandscape:
+        from docx.enum.section import WD_ORIENT
+        for s in doc.sections:
+            s.orientation = WD_ORIENT.LANDSCAPE
+            s.page_width = Cm(29.7)
+            s.page_height = Cm(21.0)
+
     for s in doc.sections:
-        s.left_margin = Cm(1.8)
-        s.right_margin = Cm(1.8)
-        s.top_margin = Cm(1.8)
-        s.bottom_margin = Cm(1.8)
-    avail = doc.sections[0].page_width.cm - 3.6
+        s.left_margin = Cm(1.5)
+        s.right_margin = Cm(1.5)
+        s.top_margin = Cm(1.5)
+        s.bottom_margin = Cm(1.5)
+    avail = doc.sections[0].page_width.cm - 3.0
 
     st = doc.styles["Normal"]
     st.font.name = CN

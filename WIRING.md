@@ -294,8 +294,7 @@
 | 前提条件 | 触摸 FPC 必须拔掉 | **不需要拔**（SCCB 不走触摸网络） |
 | RESET | 外部 10K 上拉，S31 不接 | **IO60**，由 S31 驱动 |
 
-**关键事实**：P1 上那些被选作 D1–D7 的脚（IO8/9/12/15/18/19/42）正是**板载 RGB LCD 的
-DATA0/DATA1/DATA4/DATA7/DATA10/DATA11**，并非空闲资源。改回板载座后此冲突消失。
+**关键事实**：P1 上那些被选作 D1–D7 的脚（IO8/9/12/15/18/19/42）正是**板载 RGB LCD 的 DATA0/DATA1/DATA4/DATA7/DATA10/DATA11**，并非空闲资源。改回板载座后此冲突消失。
 
 ### 5.6.2 I2C 总线共用说明
 
@@ -348,3 +347,56 @@ W SCCB: [SCAN] total devices on I2C0 (SCL=IO1 SDA=IO0): 1
 
 **关键教训**：光配 I2S 不够，**必须初始化 ES8389 编解码器**并 `esp_codec_dev_open(IN)` 才会真正使能 ADC；
 否则 I2S 能读回数据但全是 0（实测 `rms=0`）。修复后实测 `rms=92~2095`，麦克风正常。
+
+### 5.6.5 麦克风两路（板载模拟 MEMS，交叉接入）
+
+两个 **LMA3729T381-OAS02** 模拟 MEMS 麦克风，4 脚：1=VDD(AUDIO_3V3)、2=GND、3=GND、4=OUT。
+**非数字麦克风，不占任何 ESP32 GPIO**，全部经 ES8389 的 ADC 通道进入。
+
+| 麦克风 | 麦克风脚 | 板上元件 | ES8389 引脚 | ES8389 通道 | 标注 |
+| --- | --- | --- | --- | --- | --- |
+| **MIC1** | OUT(pin4) | R25 0R | **pin22 = ES_MIC2P** | codec **MIC2** 正端 | 新增 |
+| **MIC1** | pin3(GND) | R26 0R | **pin21 = ES_MIC2N** | codec **MIC2** 负端 | 新增 |
+| **MIC2** | OUT(pin4) | R30 0R | **pin24 = ES_MIC1P** | codec **MIC1** 正端 | 新增 |
+| **MIC2** | pin3(GND) | R31 0R | **pin23 = ES_MIC1N** | codec **MIC1** 负端 | 新增 |
+
+> ⚠ **两路交叉**：板载 MIC1 → codec MIC2 通道；板载 MIC2 → codec MIC1 通道。
+> **不能假设"I2S 左声道 = MIC1"**。代码 MicTask 分别统计 ch0/ch1，日志标注
+> `ch0 = codec MIC1 = board MIC2`、`ch1 = codec MIC2 = board MIC1`。
+> 每路以自身 GND 作反相端，构成**伪差分**输入。ADC 增益 30 dB 起调。
+
+### 5.6.6 扬声器两路（NS4150B ×2，BTL 差分）
+
+| 声道 | ES8389 输出 | 隔直 | 功放 | 功放输出 | 排针 | 标注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 左 | ES_LOUTP(**pin16**) | C17 0.1µF → INP(3) | **U4** | VOP(8) → 第 2 脚 | **SPKL 第 2 脚** | 新增 |
+| 左 | ES_LOUTN(**pin15**) | C21 0.1µF → INN(4) | **U4** | VON(5) → 第 1 脚 | **SPKL 第 1 脚** | 新增 |
+| 右 | ES_ROUTP(**pin12**) | C42 0.1µF → INP(3) | **U5** | VOP(8) → 第 2 脚 | **SPKR 第 2 脚** | 新增 |
+| 右 | ES_ROUTN(**pin13**) | C46 0.1µF → INN(4) | **U5** | VON(5) → 第 1 脚 | **SPKR 第 1 脚** | 新增 |
+
+> 🚨 **BTL 差分输出：喇叭两端直接接排针两脚，任一端都不可接地！**
+> 任一脚接 GND 会短路功放输出，**烧毁 NS4150B**。
+
+- 两片功放 CTRL(1) 并联到 **PA_CTRL(IO7)**，各带 10K 下拉（R11/R17）。
+  **上电默认静音，IO7 拉高才使能**；左右同开同关。
+- U4 供电 PAL_5V（SYS_5V 经 FB5），U5 供电 PAR_5V（SYS_5V 经 FB6）；
+  各 3 W，全功率合计 **≥1 A**，5 V 轨会压降 —— 这是 MAG160 掉线的头号怀疑对象。
+- 单声道复制到两路：`BOARD_AUDIO_SPEAKER_L_R_SAME = 1`，SPKL/SPKR 同内容。
+
+### 5.6.7 ADC / DAC 两种工作态（ES8389 PLL 切换）
+
+MCLK 悬空（R56 NC），ES8389 只能从 BCLK 派生时钟。厂商 `myes8389.c` 的做法：
+ADC（录音）与 DAC（播放）需要的 PLL 倍频不同，**同一时刻只能处一种状态**：
+
+| 寄存器 | 录音态（ADC，PLL×2） | 播放态（DAC，PLL×4） |
+| --- | --- | --- |
+| 0x23 | bit7 = 0 | bit7 = 1 |
+| 0xF0 | bit3 = 0 | bit3 = 1 |
+| 0x05 | 0x55 | 0x45 |
+| 0x06 | 0x84 | 0x24 |
+| 0x07 | 0xD0 | 0xC0 |
+| 0x09 | 0xC1 | 0xD1 |
+
+代码：`Es8389SetDacRef(bool)`。TtsTask / 播放测试音在**播报前切 DAC 态并拉高 IO7**，
+播报后**拉低 IO7 回静音并切回 ADC 态**恢复录音。
+本项目不是全双工同时录放（识别完才播报），因此切换方式可行。

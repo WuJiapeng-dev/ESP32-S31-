@@ -115,7 +115,7 @@ release/
 │   ├── 01..14-*.bat
 │   └── 使用说明.md
 ├── release/                    编译产物 + BUILD.md
-├── WIRING.md                   **唯一接线表**（与大纲 §17 同源）
+├── WIRING.md                   唯一接线表（与大纲 §17 同源）
 ├── 项目总起大纲.md              需求书（§17.x 偏差记录）
 └── README.md                   本文件
 ```
@@ -200,3 +200,43 @@ node src\mock_device.js --ws 8080 --demo    # 演示设备
 | `docs/word/` | 16 份 Word 版文档 |
 | `WIRING.md` | **接线表（第 0 部分是"照此接线"）** |
 | `项目总起大纲.md` | 需求书（§17 偏差记录） |
+
+---
+
+## 本轮改动（2026-12-08）
+
+### 缺陷修复
+| 编号 | 问题 | 修复 |
+| --- | --- | --- |
+| P0-1 | 断流保护在收到首帧后永久失效 | `GetLatestFrame` 按帧时间戳判龄（>2 s 判无效）；断流判断移出 `else-if`，与 `ComputeHotspot` 返回值解耦 |
+| P0-2 | 重连后可能永久不再取帧 | `CloseDevice` 无条件复位 `g_image_in_flight`；`StartImageStream` 强制重新提交 |
+| P0-3 | 同一 USB client 被两个任务并发处理事件 | 事件处理收归 EventTask 独占（任务身份判定，避免自身死锁） |
+| P0-4 | 事件队列满时丢的是最旧事件而非 EVT_FRAME_RX | 改为真正按类型丢帧事件；全关键事件时丢新事件，计数如实 |
+| P0-5 | 热像坏点导致 t_max 恒定 146℃、永远 CUTOFF | 孤立坏点剔除（8 邻域 + 1500 counts 门限），保留原始极值供诊断 |
+| P1-6 | 日志 fps 是字面量 | 改用 `stats_.fps_x10` 真实值 |
+| P1-7 | SendCommand 同步等 ack 阻塞判温 | 新增命令队列 + 独立 CmdTask，AppTask 只非阻塞投递 |
+| P1-8 | 无任务看门狗 | AppTask/CmdTask 注册 TWDT（10 s，超时 panic 复位） |
+| P1-9 | 掉线后仍对已消失设备发停止命令 | `device_gone_` 为真时跳过停止命令 |
+| P2-10 | TTS 播放进度盲加，`[TTS] done` 偏乐观 | 按 I2S 实际写入帧数推进 |
+| P2-11 | TTS 持锁最长 2.5 s | 加注释标注隐患（接入识别后需重新设计） |
+| P2-12 | 两个 `AudioTask` 同名 | 改为 `TtsTask` / `AudioPollTask` |
+
+### 功能启用
+- **麦克风**：`BOARD_MIC_PRESENT=1`，ES8389 ADC 打开、30 dB 增益，每秒打印
+  `rms0/rms1/peak0/peak1`（实测 92~2095 随声音变化）。
+  声道按原理图**交叉**标注（板载 MIC1→codec MIC2，MIC2→MIC1）。
+- **扬声器**：ES8389 DAC 打开，`Es8389SetDacRef()` 做 ADC/DAC 的 PLL 切换；
+  播报前后 IO7 拉高/拉低控制双功放；开机播 1 kHz/300 ms 自检音。
+- **USB 掉线可观测**：每秒打印 `disc=N reconn=N`，不允许用重试掩盖。
+
+### 脚本与文档
+- 29 个 `.bat` 统一 UTF-8(无BOM)+CRLF+`chcp 65001`；根目录 6 个 LF→CRLF；
+  Python 脚本注入 `PYTHONUTF8`；菜单 call 后复位 chcp；Word 改覆盖式生成。
+
+### 工具
+| 脚本 | 用途 |
+| --- | --- |
+| `tools/normalize_bat_encoding.py` | bat 编码归一化（可 `--check`） |
+| `tools/gen_all_docx.py` | 全部 md → docx（覆盖式） |
+| `tools/dump_wiring.py` | 从源码提取接线表 |
+| `tools/md2docx_general.py` | 通用 md → docx（A4 横向、表格零溢出） |
