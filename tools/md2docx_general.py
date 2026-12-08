@@ -208,10 +208,12 @@ def convert(src, out):
         line = lines[i]
 
         # 代码块
-        if line.strip().startswith("```"):
+        # 同时兼容引用块内的围栏写法 "> ```"，否则这些围栏会被当成普通文本，
+        # 生成一个只含反引号的空段落（实测 docx 里出现 2 处残留 "`"）。
+        if re.match(r"^>?\s*```", line.strip()):
             if not in_code:
                 in_code = True
-                code_lang = line.strip()[3:]
+                code_lang = line.strip().lstrip(">").strip()[3:]
             else:
                 in_code = False
             i += 1
