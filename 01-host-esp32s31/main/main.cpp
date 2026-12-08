@@ -80,6 +80,7 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -140,6 +141,65 @@ uint32_t NowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
 /*        运动       = cmd4/5/6/7/8/9                                  */
 /* ===================================================================== */
 
+/* ===================================================================== */
+/* 下行命令异步队列（P1-7）                                                */
+/*                                                                        */
+/* 【问题】原来 Hal* 直接调用 Link().SendCommand(..., 200) 同步等 ack。       */
+/*   uart_link.cpp 的 SendCommand 内部是"发一帧 → WaitAck(timeout)"，        */
+/*   STM32 不在线时每条都要等满 200ms。CUT 序列会连发好几条命令，           */
+/*   实测能让 AppTask 近 1 秒不判温 —— 保护实时性直接受损。                 */
+/*                                                                        */
+/* 【做法】AppTask 只把命令投进队列（非阻塞），由独立 CmdTask 执行带重传的   */
+/*   阻塞式 SendCommand。这样既保留 §11.2 的"每条命令必读 ack + 200ms×3 重传" */
+/*   语义，又不会让判温线程被拖住。                                        */
+/*                                                                        */
+/* 【队列满时】丢弃**新**命令并记日志 —— 命令本就有重传/上层重试，          */
+/*   丢新的比丢旧的更安全（旧的可能是已进入流程的关键动作）。               */
+/* ===================================================================== */
+namespace {
+constexpr size_t kCmdQueueDepth = 8;
+struct PendingCmd {
+    uint8_t cmd;
+    int16_t arg;
+};
+QueueHandle_t g_cmd_q = nullptr;
+uint32_t g_cmd_dropped = 0;
+}  // namespace
+
+static void CmdTask(void *) {
+    /* P1-8：本任务注册看门狗，循环内喂狗 */
+    (void)esp_task_wdt_add(nullptr);
+    for (;;) {
+        PendingCmd pc;
+        if (xQueueReceive(g_cmd_q, &pc, pdMS_TO_TICKS(500)) == pdTRUE) {
+            const esp_err_t err = Link().SendCommand(pc.cmd, pc.arg, 0, 0 /*默认 200ms×3*/);
+            if (err != ESP_OK) {
+                ESP_LOGW(kTag, "async cmd %u arg=%d result: %s (F103 offline?)",
+                         (unsigned)pc.cmd, (int)pc.arg, esp_err_to_name(err));
+            }
+        }
+        (void)esp_task_wdt_reset();
+    }
+}
+
+/**
+ * @brief 把命令投进异步队列（AppTask 内调用，绝不阻塞）
+ * @return true 已入队；false 队列满/未初始化（已计数）
+ */
+static bool PostCmd(uint8_t cmd, int16_t arg) {
+    if (g_cmd_q == nullptr) {
+        return false;
+    }
+    const PendingCmd pc = {cmd, arg};
+    if (xQueueSend(g_cmd_q, &pc, 0) != pdTRUE) {
+        ++g_cmd_dropped;
+        ESP_LOGW(kTag, "cmd queue full, dropped cmd=%u arg=%d (total dropped=%u)",
+                 (unsigned)cmd, (int)arg, (unsigned)g_cmd_dropped);
+        return false;
+    }
+    return true;
+}
+
 /** 闭合/断开继电器：本地走 05 决策，硬件经 F103（cmd10 = 继电器切换请求） */
 bool HalRelaySet(uint8_t closed) {
     power_action_t act = closed ? POWER_ACT_ARM : POWER_ACT_DISARM;
@@ -149,8 +209,9 @@ bool HalRelaySet(uint8_t closed) {
         ESP_LOGW(kTag, "relay_set(%u) rejected by power: %d", (unsigned)closed, (int)rc);
         return false;
     }
-    /* 硬件动作交给 F103：cmd10 语义即"继电器切换请求"（§11.1） */
-    (void)Link().SendCommand(LINK_CMD_KEY_SHORT, 0, 0, 200U);
+    /* 硬件动作交给 F103：cmd10 语义即"继电器切换请求"（§11.1）。
+     * P1-7：改为异步投递，不再在判温线程里等 ack。 */
+    (void)PostCmd(LINK_CMD_KEY_SHORT, 0);
     ESP_LOGI(kTag, "relay intent -> %s", closed ? "CLOSE" : "OPEN");
     return true;
 }
@@ -163,20 +224,20 @@ bool HalMotorPowerSet(uint8_t on) {
         ESP_LOGW(kTag, "motor_power(%u) rejected: %d", (unsigned)on, (int)rc);
         return false;
     }
-    /* 切负载开关前先停运动（契约内 cmd8 STOP） */
+    /* 切负载开关前先停运动（契约内 cmd8 STOP），异步投递 */
     if (on == 0U) {
-        (void)Link().SendCommand(LINK_CMD_STOP, 0, 0, 200U);
+        (void)PostCmd(LINK_CMD_STOP, 0);
     }
     ESP_LOGI(kTag, "motor power intent -> %s", on ? "ON" : "OFF");
     return true;
 }
 
-/** 运动命令：直接下发 F103 */
+/** 运动命令：异步下发 F103（P1-7） */
 bool HalSendCmd(uint8_t cmd, int16_t arg) {
     if (!LINK_CMD_IS_VALID(cmd)) {
         return false;
     }
-    return Link().SendCommand(cmd, arg, 0, 200U) == ESP_OK;
+    return PostCmd(cmd, arg);
 }
 
 bool HalSpeak(const char *text) {
@@ -327,7 +388,8 @@ void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
 /* ===================================================================== */
 /* 任务 1：语音（prio 4）                                                 */
 /* ===================================================================== */
-static void AudioTask(void *) {
+/* P2-12：原名 AudioTask 与 audio_service.cpp 内的同名函数易混淆，改为 AudioPollTask */
+static void AudioPollTask(void *) {
     for (;;) {
         audio_service_poll(nullptr, nullptr);
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -342,6 +404,9 @@ static void AppTask(void *) {
     uint32_t last_judge_ms = 0;
     uint32_t last_status_tx = 0;
     link_state_t prev_state = g_ctx.state;
+
+    /* P1-8：本任务注册看门狗，循环内喂狗 */
+    (void)esp_task_wdt_add(nullptr);
 
     for (;;) {
         const uint32_t now = NowMs();
@@ -495,6 +560,7 @@ static void AppTask(void *) {
         }
 
         vTaskDelay(pdMS_TO_TICKS(10));
+        (void)esp_task_wdt_reset();   /* P1-8 喂狗 */
     }
 }
 
@@ -602,11 +668,61 @@ extern "C" void app_main(void) {
     if (audio_service_init()) {
         (void)audio_service_start();
         ESP_LOGI(kTag, "audio service started");
+
+        /*
+         * 开机播放 1 kHz 自检音（300 ms）
+         *
+         * 作用：验收"SPKL、SPKR 均出声"。
+         *   走的是和 TTS 完全相同的通路：ES8389 切 DAC 态 → IO7 拉高使能双功放
+         *   → I2S TX 写单声道复制到 L/R → 结束后拉低 IO7 回静音、切回 ADC 态。
+         * 若喇叭无声，对照启动日志判断是 codec 没打开还是功放没使能。
+         */
+        if (!audio_play_test_tone(1000, 300)) {
+            ESP_LOGW(kTag, "boot test tone failed (speaker path not ready)");
+        }
     }
 
-    /* 9) 启动任务：audio 4 > app 3（thermal/link 任务由各自模块内部创建） */
-    xTaskCreate(AudioTask, "audio", 6144, nullptr, 4, nullptr);
+    /* 9) 下行命令队列（P1-7：AppTask 只投递，CmdTask 执行阻塞式发送） */
+    g_cmd_q = xQueueCreate(kCmdQueueDepth, sizeof(PendingCmd));
+    if (g_cmd_q == nullptr) {
+        ESP_LOGE(kTag, "cmd queue create failed -> commands will be dropped");
+    }
+
+    /*
+     * 10) 任务看门狗（P1-8）
+     *
+     * 原工程没有任何 esp_task_wdt_add()：真卡死时既不复位也不 panic，
+     * 只静默停住 —— 对保护设备来说这是最危险的失效模式（无声失效）。
+     * 现在给 AppTask / CmdTask 注册 WDT，各自在循环内喂狗；
+     * 一旦某个任务卡住超过超时时间，WDT 会打印哪个任务超时并复位芯片。
+     *
+     * 注意：只注册**本文件创建的任务**。thermal/link/audio 内部任务
+     * （USB event、uart rx/tx 等）没有改，避免影响已验证的逻辑。
+     */
+    esp_task_wdt_config_t wdt_cfg = {};
+    wdt_cfg.timeout_ms = 10000;      /* 10 s：远大于任何正常循环周期 */
+    wdt_cfg.idle_core_mask = 0;      /* 不订阅 idle 任务（它们本来就故意低优先） */
+    wdt_cfg.trigger_panic = true;    /* 超时 → panic 复位，而不是静默停住 */
+    esp_err_t wdt_err = esp_task_wdt_init(&wdt_cfg);
+    if (wdt_err == ESP_OK) {
+        ESP_LOGI(kTag, "task WDT armed (10 s, panic on timeout)");
+    } else if (wdt_err == ESP_ERR_INVALID_STATE) {
+        ESP_LOGI(kTag, "task WDT already initialized, reuse");
+    } else {
+        ESP_LOGW(kTag, "task WDT init failed: %s", esp_err_to_name(wdt_err));
+    }
+
+    /* 11) 启动任务：audio 4 > cmd 4 > app 3（thermal/link 任务由各模块内部创建） */
+    xTaskCreate(AudioPollTask, "audio_poll", 6144, nullptr, 4, nullptr);
     xTaskCreate(AppTask,   "app",   8192, nullptr, 3, nullptr);
+    if (g_cmd_q != nullptr) {
+        TaskHandle_t cmd_task = nullptr;
+        if (xTaskCreate(CmdTask, "cmd", 4096, nullptr, 4, &cmd_task) == pdPASS) {
+            (void)esp_task_wdt_add(cmd_task);
+        } else {
+            ESP_LOGE(kTag, "cmd task create failed");
+        }
+    }
 
     ESP_LOGI(kTag, "all tasks started -- protection chain ACTIVE");
 }

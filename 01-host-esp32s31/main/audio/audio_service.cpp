@@ -129,8 +129,12 @@ size_t MonoToStereoLr(const int16_t *mono, size_t mono_samples, int16_t *stereo,
     return mono_samples * 2U;   /* 写入的 int16 个数 */
 }
 
+/* 前置声明：Es8389SetDacRef 定义在文件后面的 ES8389 初始化块里，
+ * 但 TtsTask / audio_play_test_tone 播放前后都要用它切 PLL 状态。 */
+static void Es8389SetDacRef(bool enable);
+
 /* 播报任务：把队列里的文本"说"出来（一期无真 TTS 引擎时用占位音节 PCM） */
-void AudioTask(void *arg)
+void TtsTask(void *arg)
 {
     (void)arg;
     static int16_t mono[256];
@@ -139,12 +143,25 @@ void AudioTask(void *arg)
 
     for (;;) {
         if (xQueueReceive(g_tts_q, text, portMAX_DELAY) == pdTRUE) {
-            /* 持互斥锁：播报期间识别暂停（§11.5） */
+            /*
+             * 持互斥锁：播报期间识别暂停（§11.5）
+             *
+             * 【P2-11 已知隐患，接入识别后必须重新设计】
+             *   当前持锁最长 2500 ms（duration_ms 上限）。现在只有本任务争锁，
+             *   所以没问题；一旦真麦识别跑起来（MicTask 也要拿这把锁喂 PCM），
+             *   TTS 连续播 2.5 s 会直接把识别饿死。
+             *   届时应改为"分片持锁 + 播报间隙让出"或改用队列解耦。
+             */
             xSemaphoreTake(g_speech_mutex, portMAX_DELAY);
             g_speaking = true;
+
+            /* 切到 DAC 态（PLL×4）+ 拉高 PA_CTRL(IO7) 使能双功放（§3.4） */
+            Es8389SetDacRef(true);
+            (void)gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 1);
+
             LogTts(text);
 
-            /* 一期：无中文 TTS 引擎，用 440 Hz 正弦占位音（长度随文本字节数），
+            /* 一期：无中文 TTS 引擎，用 440 Hz 方波占位音（长度随文本字节数），
              * 只验证 I2S 通路、双座同发与 [I2S-TX] 字节统计；真 TTS 接入后替换本段。 */
             size_t text_bytes = std::strlen(text);
             size_t duration_ms = 300U + text_bytes * 8U;
@@ -152,24 +169,54 @@ void AudioTask(void *arg)
                 duration_ms = 2500U;
             }
             size_t total_frames = kSampleRate * duration_ms / 1000U;
-            size_t written_frames = 0;
+            size_t sent_frames = 0;
             uint32_t t0 = NowMs();
-            while (written_frames < total_frames) {
+            while (sent_frames < total_frames) {
                 size_t chunk = 256;
+                if (chunk > (total_frames - sent_frames)) {
+                    chunk = total_frames - sent_frames;
+                }
                 size_t i;
                 size_t written = 0;
                 for (i = 0; i < chunk; ++i) {
                     /* 440 Hz 方波近似（幅度小，避免刺耳） */
-                    uint32_t phase = static_cast<uint32_t>((written_frames + i) * 440U * 2U / kSampleRate);
+                    uint32_t phase = static_cast<uint32_t>((sent_frames + i) * 440U * 2U / kSampleRate);
                     mono[i] = (phase & 1U) ? 1200 : -1200;
                 }
                 size_t st = MonoToStereoLr(mono, chunk, stereo, 512);
-                if (g_tx && i2s_channel_write(g_tx, stereo, st * sizeof(int16_t), &written, 100) == ESP_OK) {
-                    g_i2s_bytes += static_cast<uint32_t>(written);
+                esp_err_t werr = ESP_FAIL;
+                if (g_tx != nullptr) {
+                    werr = i2s_channel_write(g_tx, stereo, st * sizeof(int16_t), &written, 100);
                 }
-                written_frames += chunk;
+                if (werr == ESP_OK) {
+                    g_i2s_bytes += static_cast<uint32_t>(written);
+                    /*
+                     * 【P2-10 修复】进度按 I2S **实际写入**推进，不再盲加 chunk。
+                     * 原实现 written_frames += chunk（固定 256 帧），
+                     * 一旦 DMA 欠载导致 written < 请求量，进度仍是假的全速，
+                     * [TTS] done 的毫秒数就偏乐观（听着还没播完就报告完成）。
+                     */
+                    size_t frames_done = written / (2U * sizeof(int16_t));  /* 立体声 16bit */
+                    if (frames_done == 0U) {
+                        /* 完全没写进去：稍等再试，避免死循环占满 CPU */
+                        vTaskDelay(pdMS_TO_TICKS(2));
+                    } else {
+                        sent_frames += frames_done;
+                    }
+                } else {
+                    /* 写失败：记一次并推进，避免卡死；欠载会被上层统计看出 */
+                    ESP_LOGW(kTag, "[TTS] i2s write failed: %s", esp_err_to_name(werr));
+                    sent_frames += chunk;
+                    vTaskDelay(pdMS_TO_TICKS(2));
+                }
             }
-            ESP_LOGI(kTag, "[TTS] done %u ms", (unsigned)(NowMs() - t0));
+            ESP_LOGI(kTag, "[TTS] done %u ms (frames=%u, i2s_bytes=%u)",
+                     (unsigned)(NowMs() - t0), (unsigned)sent_frames,
+                     (unsigned)g_i2s_bytes);
+
+            /* 停止后拉低 PA_CTRL 回静音，再切回 ADC 态（PLL×2）恢复录音 */
+            (void)gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 0);
+            Es8389SetDacRef(false);
 
             g_speaking = false;
             xSemaphoreGive(g_speech_mutex);
@@ -199,8 +246,30 @@ void MicTask(void *arg)
     static int16_t buf[kReadBytes / sizeof(int16_t)];
     uint32_t last_log_ms = 0;
 
-    ESP_LOGI(kTag, "mic task started: I2S RX IO%d, %u Hz / 16 bit / stereo",
+    /*
+     * 【声道映射（按 SP32-S31 CB V1.1 原理图 SCH V1.1 第 3 页）】
+     *   两个板载 LMA3729T381-OAS02 模拟 MEMS 麦克风，与 ES8389 是**交叉**接的：
+     *     MIC1: OUT(pin4) --R25 0R--> ES_MIC2P(ES8389 pin22)
+     *           MIC1 pin3 --R26 0R--> ES_MIC2N(ES8389 pin21)   ← 以自身 GND 作反相端（伪差分）
+     *     MIC2: OUT(pin4) --R30 0R--> ES_MIC1P(ES8389 pin24)
+     *           MIC2 pin3 --R31 0R--> ES_MIC1N(ES8389 pin23)
+     *
+     *   即：codec 的 MIC1 通道接的是 MIC2，codec 的 MIC2 通道接的是 MIC1。
+     *   所以**不能**假设"I2S 左声道 = MIC1"。
+     *
+     *   本任务的处理：分别统计两个声道的 RMS/峰值，日志标注为
+     *   "ch0(codec MIC1=MIC2)" 与 "ch1(codec MIC2=MIC1)"，
+     *   需要单一声道做识别时再按用途择一，不在此处硬编码"左=MIC1"。
+     */
+    ESP_LOGI(kTag, "mic task started: I2S RX IO%d, %u Hz / 16 bit / stereo "
+                   "(ch0 = codec MIC1 = board MIC2, ch1 = codec MIC2 = board MIC1, crossed)",
              BOARD_AUDIO_I2S_DIN_GPIO, (unsigned)kSampleRate);
+
+    /* 每秒结算一次（任务要求：每秒一行 mic 统计，含 RMS / 峰值 / 丢帧） */
+    int64_t acc0 = 0, acc1 = 0;
+    int32_t peak0 = 0, peak1 = 0;
+    uint32_t n0 = 0, n1 = 0;
+    uint32_t read_err = 0;
 
     for (;;) {
         if (g_rx == nullptr) {
@@ -210,25 +279,44 @@ void MicTask(void *arg)
         size_t got = 0;
         esp_err_t err = i2s_channel_read(g_rx, buf, sizeof(buf), &got, 100);
         if (err != ESP_OK || got == 0) {
+            ++read_err;
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
         g_mic_bytes += static_cast<uint32_t>(got);
 
-        /* 每 5 秒报一次 RMS，确认麦克风有真实信号（而不是全 0 静音） */
-        uint32_t now = NowMs();
-        if ((now - last_log_ms) >= 5000U) {
+        /* 累加两个声道（交错：偶数索引=ch0，奇数索引=ch1） */
+        const size_t samples = got / sizeof(int16_t);
+        for (size_t i = 0; i + 1 < samples; i += 2) {
+            const int32_t s0 = buf[i];
+            const int32_t s1 = buf[i + 1];
+            acc0 += static_cast<int64_t>(s0) * s0;
+            acc1 += static_cast<int64_t>(s1) * s1;
+            if (s0 > peak0) { peak0 = s0; }
+            if (-s0 > peak0) { peak0 = -s0; }
+            if (s1 > peak1) { peak1 = s1; }
+            if (-s1 > peak1) { peak1 = -s1; }
+            ++n0;
+            ++n1;
+        }
+
+        const uint32_t now = NowMs();
+        if ((now - last_log_ms) >= 1000U) {
+            const int32_t rms0 = (n0 > 0) ? static_cast<int32_t>(
+                                     std::sqrt(static_cast<double>(acc0) / n0)) : 0;
+            const int32_t rms1 = (n1 > 0) ? static_cast<int32_t>(
+                                     std::sqrt(static_cast<double>(acc1) / n1)) : 0;
+            ESP_LOGI(kTag,
+                     "[MIC] 1s bytes=%u rms0=%d rms1=%d peak0=%d peak1=%d "
+                     "err=%u (16bit full-scale 32767)",
+                     (unsigned)g_mic_bytes, (int)rms0, (int)rms1,
+                     (int)peak0, (int)peak1, (unsigned)read_err);
+            /* 重置 1 秒窗口 */
             last_log_ms = now;
-            int64_t acc = 0;
-            size_t n = got / sizeof(int16_t);
-            for (size_t i = 0; i < n; ++i) {
-                acc += static_cast<int64_t>(buf[i]) * buf[i];
-            }
-            const int32_t rms = (n > 0) ? static_cast<int32_t>(std::sqrt(
-                                              static_cast<double>(acc) / n))
-                                        : 0;
-            ESP_LOGI(kTag, "[MIC] bytes=%u rms=%d (16bit full-scale 32767)",
-                     (unsigned)g_mic_bytes, (int)rms);
+            acc0 = acc1 = 0;
+            peak0 = peak1 = 0;
+            n0 = n1 = 0;
+            read_err = 0;
         }
     }
 }
@@ -253,6 +341,45 @@ static const audio_codec_data_if_t *s_data_if = nullptr;
 static esp_codec_dev_handle_t s_rec_dev = nullptr;
 static esp_codec_dev_handle_t s_play_dev = nullptr;
 static bool s_codec_ready = false;
+static const audio_codec_ctrl_if_t *s_ctrl_if = nullptr;
+
+/*
+ * ES8389 的 ADC / DAC 两种工作态，参考时钟倍频不同（厂商 myes8389.c 的做法）：
+ *   录音态（ADC 设备，PLL×2）: 0x23 bit7=0, 0xF0 bit3=0, 0x05=0x55, 0x06=0x84,
+ *                              0x07=0xD0, 0x09=0xC1
+ *   播放态（DAC 设备，PLL×4）: 0x23 bit7=1, 0xF0 bit3=1, 0x05=0x45, 0x06=0x24,
+ *                              0x07=0xC0, 0x09=0xD1
+ *
+ * 【为什么必须切】MCLK 悬空（R56 NC），ES8389 只能从 BCLK 派生时钟。
+ *   厂商实现里 DAC 与 ADC 需要的 PLL 倍频不同，同一时刻只能处一种状态。
+ *   本项目不是全双工同时录放，而是"识别完 → 播报"，因此在播报前后切换即可。
+ */
+static void Es8389SetDacRef(bool enable)
+{
+    if (s_ctrl_if == nullptr) {
+        return;
+    }
+    uint8_t v = 0;
+    const struct { uint8_t reg; uint8_t play; uint8_t rec; } kTbl[] = {
+        {0x05, 0x45, 0x55},
+        {0x06, 0x24, 0x84},
+        {0x07, 0xC0, 0xD0},
+        {0x09, 0xD1, 0xC1},
+    };
+    /* 0x23 bit7 与 0xF0 bit3 是读改写 */
+    (void)s_ctrl_if->read_reg(s_ctrl_if, 0x23, 1, &v, 1);
+    v = enable ? static_cast<uint8_t>(v | 0x80) : static_cast<uint8_t>(v & ~0x80);
+    (void)s_ctrl_if->write_reg(s_ctrl_if, 0x23, 1, &v, 1);
+
+    (void)s_ctrl_if->read_reg(s_ctrl_if, 0xF0, 1, &v, 1);
+    v = enable ? static_cast<uint8_t>(v | 0x08) : static_cast<uint8_t>(v & ~0x08);
+    (void)s_ctrl_if->write_reg(s_ctrl_if, 0xF0, 1, &v, 1);
+
+    for (size_t i = 0; i < sizeof(kTbl) / sizeof(kTbl[0]); ++i) {
+        uint8_t val = enable ? kTbl[i].play : kTbl[i].rec;
+        (void)s_ctrl_if->write_reg(s_ctrl_if, kTbl[i].reg, 1, &val, 1);
+    }
+}
 
 static esp_err_t InitEs8389(void)
 {
@@ -291,6 +418,7 @@ static esp_err_t InitEs8389(void)
         ESP_LOGE(kTag, "audio_codec_new_i2c_ctrl failed");
         return ESP_FAIL;
     }
+    s_ctrl_if = ctrl_if;   /* 保存，供 Es8389SetDacRef() 做 PLL 切换 */
 
     /* 3. I2S 数据接口（复用已建的 tx/rx 句柄） */
     audio_codec_i2s_cfg_t i2s_cfg = {};
@@ -360,9 +488,25 @@ static esp_err_t InitEs8389(void)
     /* ADC 增益 30 dB（官方例程用值） */
     (void)esp_codec_dev_set_in_gain(s_rec_dev, 30.0f);
 
+    /*
+     * 8. 打开播放（DAC 输出 LOUTP/LOUTN + ROUTP/ROUTN）
+     *
+     * 【注意】打开播放设备不会立刻切换 PLL；真正切到 DAC 态由 TtsTask 在
+     *   每次播报前调用 Es8389SetDacRef(true) 完成（厂商实现就是这样做的）。
+     *   这里先打开是为了拿到可用的 s_play_dev 句柄并设置音量。
+     */
+    rc = esp_codec_dev_open(s_play_dev, &fs);
+    if (rc != ESP_CODEC_DEV_OK) {
+        ESP_LOGW(kTag, "play dev open failed: %d (speaker will be silent)", rc);
+    } else {
+        (void)esp_codec_dev_set_out_vol(s_play_dev, 60);   /* 0–100，留余量防削顶 */
+        ESP_LOGI(kTag, "DAC opened: LOUTP/LOUTN -> U4 -> SPKL, "
+                       "ROUTP/ROUTN -> U5 -> SPKR (BTL, 喇叭任一端不可接地)");
+    }
+
     s_codec_ready = true;
-    ESP_LOGI(kTag, "ES8389 ready: ADC opened 16k/16bit/stereo, gain=30dB (I2C SDA=IO%d SCL=IO%d)",
-             BOARD_AUDIO_I2C_SDA_GPIO, BOARD_AUDIO_I2C_SCL_GPIO);
+    ESP_LOGI(kTag, "ES8389 ready: ADC+DAC opened 16k/16bit/stereo, ADC gain=30dB "
+                   "(I2C SDA=IO%d SCL=IO%d)", BOARD_AUDIO_I2C_SDA_GPIO, BOARD_AUDIO_I2C_SCL_GPIO);
     return ESP_OK;
 }
 
@@ -474,7 +618,7 @@ bool audio_service_init(void)
         ESP_LOGE(kTag, "queue/mutex alloc failed");
         return false;
     }
-    if (xTaskCreatePinnedToCore(AudioTask, "audio_task", kAudioTaskStack, nullptr,
+    if (xTaskCreatePinnedToCore(TtsTask, "tts", kAudioTaskStack, nullptr,
                                 kAudioTaskPrio, nullptr, 0) != pdPASS) {
         ESP_LOGE(kTag, "audio task create failed");
         return false;
@@ -584,8 +728,7 @@ uint32_t audio_take_link_frames(void)
 }
 
 bool audio_self_test(char *reason, uint32_t cap)
-{
-    if (!g_inited) {
+{    if (!g_inited) {
         if (reason && cap) {
             std::snprintf(reason, cap, "audio not initialized");
         }
@@ -601,5 +744,71 @@ bool audio_self_test(char *reason, uint32_t cap)
         std::snprintf(reason, cap, "ok (PA_CTRL=IO%d, %u Hz stereo L=R)", BOARD_AUDIO_PA_CTRL_GPIO,
                       (unsigned)kSampleRate);
     }
+    return true;
+}
+/* ===================================================================== */
+/* 播放测试音（验收用：确认 SPKL / SPKR 均出声）                          */
+/* ===================================================================== */
+bool audio_play_test_tone(uint32_t freq_hz, uint32_t ms)
+{
+    if (!g_inited || g_tx == nullptr) {
+        ESP_LOGW(kTag, "test tone skipped: audio not ready");
+        return false;
+    }
+    if (freq_hz < 100U) {
+        freq_hz = 100U;
+    }
+    if (ms == 0U) {
+        ms = 200U;
+    }
+    if (ms > 2000U) {
+        ms = 2000U;
+    }
+
+    static int16_t mono[256];
+    static int16_t stereo[512];
+
+    /* 与 TTS 相同的通路：切 DAC 态 + 使能功放 */
+    Es8389SetDacRef(true);
+    (void)gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 1);
+
+    const size_t total_frames = static_cast<size_t>(kSampleRate) * ms / 1000U;
+    size_t sent = 0;
+    const uint32_t t0 = NowMs();
+    while (sent < total_frames) {
+        size_t chunk = 256;
+        if (chunk > (total_frames - sent)) {
+            chunk = total_frames - sent;
+        }
+        for (size_t i = 0; i < chunk; ++i) {
+            /* 方波（幅度 2000，约 -24 dBFS，够听但不刺耳） */
+            const uint32_t phase =
+                static_cast<uint32_t>((sent + i) * freq_hz * 2U / kSampleRate);
+            mono[i] = (phase & 1U) ? 2000 : -2000;
+        }
+        /* 单声道复制到 L/R（BOARD_AUDIO_SPEAKER_L_R_SAME=1）：
+         * U4(SPKL) 与 U5(SPKR) 收到同一份单声道内容，故两座同响。 */
+        const size_t st = MonoToStereoLr(mono, chunk, stereo, 512);
+        size_t written = 0;
+        const esp_err_t werr =
+            i2s_channel_write(g_tx, stereo, st * sizeof(int16_t), &written, 100);
+        if (werr == ESP_OK && written > 0U) {
+            g_i2s_bytes += static_cast<uint32_t>(written);
+            const size_t frames = written / (2U * sizeof(int16_t));
+            sent += (frames > 0U) ? frames : chunk;
+        } else {
+            ESP_LOGW(kTag, "test tone write failed: %s", esp_err_to_name(werr));
+            sent += chunk;
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+    }
+
+    /* 静音 + 切回 ADC 态 */
+    (void)gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 0);
+    Es8389SetDacRef(false);
+
+    ESP_LOGI(kTag, "[TONE] %u Hz for %u ms done (%u ms elapsed, i2s_bytes=%u)",
+             (unsigned)freq_hz, (unsigned)ms, (unsigned)(NowMs() - t0),
+             (unsigned)g_i2s_bytes);
     return true;
 }

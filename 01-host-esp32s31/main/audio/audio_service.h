@@ -212,6 +212,18 @@ uint32_t audio_take_link_frames(void);
 /** @brief 音频自检：codec 是否存在、I2S 是否可写、PA_CTRL 是否可控 */
 bool audio_self_test(char *reason, uint32_t cap);
 
+/**
+ * @brief 播放一段单频测试音（验收用：确认 SPKL/SPKR 都出声）
+ *
+ * 走完整播放通路：切 DAC 态(PLL×4) → 拉高 IO7 使能双功放 → I2S TX 写 PCM
+ * → 拉低 IO7 回静音 → 切回 ADC 态。
+ *
+ * @param freq_hz 频率（默认 1000 = 1 kHz）
+ * @param ms      时长毫秒（建议 200–500，别太长吵到人）
+ * @return true 已播放完成
+ */
+bool audio_play_test_tone(uint32_t freq_hz, uint32_t ms);
+
 #ifdef __cplusplus
 }
 #endif
