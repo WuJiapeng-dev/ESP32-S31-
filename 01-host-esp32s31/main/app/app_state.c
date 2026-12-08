@@ -164,38 +164,66 @@ bool app_evt_schedule(app_evt_queue_t *q, const evt_item_t *evt)
         return false;
     }
     if (q->count >= APP_EVT_QUEUE_DEPTH) {
-        /* §11.8：队列满丢最旧 EVT_FRAME_RX，其余事件不丢 */
+        /*
+         * ============================================================
+         * §11.8 队列满时的丢弃语义（P0-4 修复 2026-12-08）
+         * ============================================================
+         * 【原实现的问题】注释写"丢最旧 EVT_FRAME_RX，其余事件不丢"，
+         *   但代码里找到 EVT_FRAME_RX 后只做了 `(void)idx;`（什么都不做），
+         *   随后走通用的环形覆盖 —— 真正被覆盖的是**队头最旧事件**，
+         *   它可能是 EVT_KEY / EVT_CUTOFF / EVT_LINK_FAULT。
+         *   而且计数还错记到 dropped_frame_rx 里。
+         *
+         *   在保护系统里丢 EVT_CUTOFF/EVT_LINK_FAULT 是不可接受的：
+         *   那等于把一次真实断电请求吞掉。
+         *
+         * 【现在的语义】严格做到注释所述：
+         *   1) 新事件本身是 EVT_FRAME_RX  → 直接丢新帧（队列里保留更早的帧）
+         *   2) 队列里有 EVT_FRAME_RX      → 移除**最旧的**那个帧事件，腾位给新事件
+         *   3) 队列里全是关键事件          → 丢新事件，计入 dropped_other
+         *   计数如实反映：帧事件丢多少记 dropped_frame_rx，关键事件丢多少记 dropped_other。
+         * ============================================================
+         */
         if (evt->id == EVT_FRAME_RX) {
             ++q->dropped_frame_rx;
-            return false;   /* 新帧直接丢（保最新帧在队列里） */
+            return false;   /* 新帧直接丢，让队列里更早的帧还能被消费 */
         }
-        /* 非帧事件：丢弃队列中最旧的 EVT_FRAME_RX 腾位 */
-        {
-            uint32_t i;
-            bool freed = false;
-            for (i = 0; i < APP_EVT_QUEUE_DEPTH; ++i) {
-                uint32_t idx = (q->head + i) % APP_EVT_QUEUE_DEPTH;
-                if (q->items[idx].id == EVT_FRAME_RX) {
-                    /* 用最后一个元素覆盖该位置，简化实现：把 tail 后移一位忽略它 */
-                    (void)idx;
-                    freed = true;
-                    break;
-                }
+
+        /* 从队头（最旧）开始找第一个 EVT_FRAME_RX */
+        uint32_t oldest_frame = APP_EVT_QUEUE_DEPTH;
+        for (uint32_t i = 0; i < q->count; ++i) {
+            const uint32_t idx = (q->head + i) % APP_EVT_QUEUE_DEPTH;
+            if (q->items[idx].id == EVT_FRAME_RX) {
+                oldest_frame = i;
+                break;
             }
-            if (!freed) {
-                ++q->dropped_other;
-                return false;
-            }
-            /* 简化：环形队列已满且含帧事件 → 直接接受新事件，覆盖 tail 最旧项 */
-            ++q->dropped_frame_rx;
         }
+        if (oldest_frame == APP_EVT_QUEUE_DEPTH) {
+            /* 队列里没有帧事件：全是关键事件，宁可丢新事件也不丢关键事件 */
+            ++q->dropped_other;
+            return false;
+        }
+
+        /* 移除该帧事件：把其后的元素逐个前移一位（深度仅 32，代价可忽略） */
+        for (uint32_t i = oldest_frame; i + 1U < q->count; ++i) {
+            const uint32_t dst = (q->head + i) % APP_EVT_QUEUE_DEPTH;
+            const uint32_t src = (q->head + i + 1U) % APP_EVT_QUEUE_DEPTH;
+            q->items[dst] = q->items[src];
+        }
+        q->tail = (q->tail + APP_EVT_QUEUE_DEPTH - 1U) % APP_EVT_QUEUE_DEPTH;
+        --q->count;
+        ++q->dropped_frame_rx;
+        /* 落到下面正常入队 */
     }
+
     q->items[q->tail] = *evt;
     q->tail = (q->tail + 1U) % APP_EVT_QUEUE_DEPTH;
     if (q->count < APP_EVT_QUEUE_DEPTH) {
         ++q->count;
     } else {
+        /* 理论上到不了这里（上面已腾位）；保底仍按丢最旧处理并如实计数 */
         q->head = (q->head + 1U) % APP_EVT_QUEUE_DEPTH;
+        ++q->dropped_other;
     }
     return true;
 }

@@ -15,19 +15,19 @@ import sys
 
 try:
     import serial
-    from serial.tools import list_ports
+    from serial.tools import list_ports as serial_list_ports
 except ImportError:
     print("pyserial missing. Run: pip install pyserial")
     sys.exit(1)
 
 KEYWORDS = {
-    "esp32": ("espressif", "usb jtag", "usb-ser", "cdc", "cp210", "ch340"),
-    "stm32": ("ch340", "cp210", "ftdi", "usb-serial", "prolific"),
+    "esp32": ("espressif", "usb jtag", "usb-ser", "cdc", "cp210", "ch34"),
+    "stm32": ("ch330", "ch34", "cp210", "ftdi", "usb-serial", "prolific"),
 }
 
 
 def list_ports():
-    ports = list(list_ports.comports())
+    ports = list(serial_list_ports.comports())
     for p in ports:
         print(f"{p.device}\t{p.description}")
     return ports

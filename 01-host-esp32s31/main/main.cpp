@@ -361,8 +361,24 @@ static void AppTask(void *) {
         /* ---- 1) 热像 → 热点 → 判定（≈15 Hz，与帧率对齐） ---- */
         if ((now - last_judge_ms) >= 66U) {
             last_judge_ms = now;
+
+            /*
+             * 【P0-1 修复】断流判断必须**独立于** ComputeHotspot() 的返回值。
+             *
+             * 原实现把这个判断放在 else-if 里，只有 ComputeHotspot() 返回 false 才检查。
+             * 但 GetLatestFrame() 原来看的是"缓冲区有没有帧"，收到首帧后该标志永远 true
+             * → ComputeHotspot() 永远返回 true → 断流分支永远进不去
+             * → 断流保护在首帧之后永久失效（实测 25.7s stream=OFF 后 t_max 恒定 146.6C）。
+             *
+             * 现在两件事分开做：
+             *   1) 先按帧龄判断链路健康（完全不依赖有没有像素可取）
+             *   2) 再决定要不要拿这帧去判温
+             */
+            const uint32_t frame_age = cam.LastFrameAgeMs();
             hotspot_t hs;
-            if (cam.ComputeHotspot(&hs)) {
+            const bool has_frame = cam.ComputeHotspot(&hs);
+
+            if (has_frame) {
                 g_last_t_max = hs.t_max;
                 g_last_frame_ms = now;
                 ++g_frame_count;
@@ -374,14 +390,17 @@ static void AppTask(void *) {
                 if (g_palette != nullptr && cam.RenderPalette80x60(g_palette)) {
                     (void)Link().SendThermalFrame(g_palette);
                 }
-            } else if (judge_link_fault(g_last_frame_ms, now, 2000U)) {
-                /* 无新帧超 2 s（§6）：与超温同路径 → CUTOFF */
+            }
+
+            /* 断流保护：帧龄 > kFrameStaleMs 即判链路故障，与有无像素无关（§6） */
+            if (frame_age > thermal::kFrameStaleMs) {
                 evt_link_fault_t f;
                 memset(&f, 0, sizeof(f));
                 f.reason = LINK_FAULT_NO_FRAMES;
                 f.ts_ms = now;
                 app_on_link_fault(&g_ctx, &f, now);
-                ESP_LOGE(kTag, "thermal link fault (>2s no frame) -> CUTOFF path");
+                ESP_LOGE(kTag, "thermal link fault (>%u ms no frame, age=%u) -> CUTOFF path",
+                         (unsigned)thermal::kFrameStaleMs, (unsigned)frame_age);
             }
         }
 
@@ -433,9 +452,21 @@ static void AppTask(void *) {
                 cam.GetStats(&ts);
                 hotspot_t hs = {};
                 const bool has_hs = cam.ComputeHotspot(&hs);
+
+                /*
+                 * 【P1-6 修复】fps 用驱动算出的真实值，不再打固定字符串 "15.0"。
+                 * thermal_camera.cpp 已维护 stats_.fps_x10（每 1 s 结算，0.1 fps 精度）。
+                 *
+                 * 同时补上坏点抑制的诊断字段（P0-5）：
+                 *   raw_max = 绝对极值（可能仍是那个坏点）
+                 *   raw_p995 = 99.5 百分位（稳健统计参照）
+                 *   outlier = 被判为孤立坏点而剔除的像素数
+                 *   disc/reconn = 掉线次数 / 重连成功次数（不允许用重试掩盖问题）
+                 */
                 ESP_LOGI(kTag,
                          "[THERMAL] state=%s frames=%u t_max=%.1fC @(%u,%u) "
-                         "dropped=%u malformed=%u fps=15.0 stream=%s",
+                         "dropped=%u malformed=%u fps=%.1f stream=%s "
+                         "raw[min=%u max=%u p995=%u] outlier=%u disc=%u reconn=%u",
                          app_state_name(g_ctx.state),
                          (unsigned)ts.frames_received,
                          has_hs ? hs.t_max : 0.0f,
@@ -443,66 +474,23 @@ static void AppTask(void *) {
                          (unsigned)(has_hs ? hs.y : 0),
                          (unsigned)ts.frames_dropped,
                          (unsigned)ts.frames_malformed_temp,
-                         cam.IsStreaming() ? "ON" : "OFF");
+                         (double)ts.fps_x10 / 10.0,
+                         cam.IsStreaming() ? "ON" : "OFF",
+                         (unsigned)ts.last_raw_min,
+                         (unsigned)ts.last_raw_max,
+                         (unsigned)ts.last_raw_robust,
+                         (unsigned)ts.last_outlier_cnt,
+                         (unsigned)ts.usb_disconnects,
+                         (unsigned)ts.reconnects);
 
                 /*
-                 * 测温诊断（每 5 秒一次）：定位"热点恒在 (60,116)、温度 128℃"的问题。
-                 * 打印：全场 raw 统计 + 热点邻域 + 四角 + 最后几行末几个点的原始值。
-                 * 用途：判断是真实热源、帧尾坏行、还是换算表问题。
+                 * 【2026-12-08 精简说明】
+                 * 原先这里还有一个每 5 秒的 [DIAG] 块，为了查
+                 * "热点恒在 (60,116) / 温度 146℃" 而复制的 38 KB 帧缓冲。
+                 * 该问题已定位为传感器固定坏点，并在 ComputeHotspot() 用
+                 * 孤立坏点剔除修复（P0-5）；诊断所需的 raw min/max/p995/outlier
+                 * 已并入上面的 1 Hz 行，故删除该块，省掉每 5 秒一次 38 KB memcpy。
                  */
-                static uint32_t s_diag_ms = 0;
-                if (has_hs && (now - s_diag_ms) >= 5000U) {
-                    s_diag_ms = now;
-                    /*
-                     * 诊断用帧缓冲必须放 PSRAM。
-                     * ThermalFrame 含 38400 B 像素数组；若放任务栈会触发
-                     * "Stack protection fault"（本项目已多次踩坑，实测复现）。
-                     * 这里用 static 指针 + 一次性 malloc，避免每次分配。
-                     */
-                    static thermal::ThermalFrame *s_probe = nullptr;
-                    if (s_probe == nullptr) {
-                        s_probe = static_cast<thermal::ThermalFrame *>(
-                            heap_caps_malloc(sizeof(thermal::ThermalFrame),
-                                             MALLOC_CAP_SPIRAM));
-                    }
-                    if (s_probe != nullptr && cam.GetLatestFrame(s_probe)) {
-                        uint16_t rmin = 0xFFFF, rmax = 0;
-                        uint32_t rsum = 0;
-                        for (uint32_t k = 0; k < thermal::kPixelCount; ++k) {
-                            uint16_t v = s_probe->pixels[k];
-                            if (v < rmin) { rmin = v; }
-                            if (v > rmax) { rmax = v; }
-                            rsum += v;
-                        }
-                        const uint32_t avg = rsum / thermal::kPixelCount;
-                        const uint16_t *px = s_probe->pixels;
-                        ESP_LOGW(kTag,
-                                 "[DIAG] raw min=%u max=%u avg=%u | hot(%u,%u) raw=%u "
-                                 "fpa=%u ffc=%u",
-                                 (unsigned)rmin, (unsigned)rmax, (unsigned)avg,
-                                 (unsigned)hs.x, (unsigned)hs.y,
-                                 (unsigned)px[(uint32_t)hs.y * thermal::kWidth + hs.x],
-                                 (unsigned)s_probe->fpa_raw, s_probe->ffc_ok ? 1U : 0U);
-                        ESP_LOGW(kTag,
-                                 "[DIAG] corners TL=%u TR=%u BL=%u BR=%u C=%u",
-                                 (unsigned)px[0],
-                                 (unsigned)px[thermal::kWidth - 1],
-                                 (unsigned)px[(thermal::kHeight - 1) * thermal::kWidth],
-                                 (unsigned)px[thermal::kPixelCount - 1],
-                                 (unsigned)px[(thermal::kHeight / 2) * thermal::kWidth +
-                                              thermal::kWidth / 2]);
-                        for (uint16_t yy = thermal::kHeight - 3; yy < thermal::kHeight; ++yy) {
-                            ESP_LOGW(kTag,
-                                     "[DIAG] row y=%u: x0=%u x40=%u x60=%u x80=%u x120=%u",
-                                     (unsigned)yy,
-                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 0],
-                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 40],
-                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 60],
-                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 80],
-                                     (unsigned)px[(uint32_t)yy * thermal::kWidth + 120]);
-                        }
-                    }
-                }
             }
         }
 

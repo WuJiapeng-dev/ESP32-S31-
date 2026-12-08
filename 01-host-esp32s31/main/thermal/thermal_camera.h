@@ -66,6 +66,30 @@ constexpr uint32_t kFrameBytes = kHeaderBytes + kPixelBytes + kTailBytes; /* 384
 constexpr uint32_t kMagicHead = 0x1BB1B11B;
 constexpr uint32_t kMagicTail = 0x1BB1B11C;
 
+/*
+ * 帧"过期"门限（毫秒）—— P0-1 断流保护
+ *
+ * 超过这个年龄的帧一律判为无效（GetLatestFrame 返回 false），
+ * 上层据此触发 link fault。取 2000ms 与 §6「无新帧超 2 s → CUTOFF」一致。
+ *
+ * 注意：这个值与 main.cpp 的 judge_link_fault(…, 2000U) 是同一个语义，
+ * 两处必须同步；改这里也要改那里。
+ */
+constexpr uint32_t kFrameStaleMs = 2000U;
+
+/* 坏点抑制：用于判定阈值的稳健统计百分位（P0-5）
+ * 99.5% → 剔掉最高 0.5% 的像素（19200 × 0.5% = 96 个），足以滤掉坏点簇，
+ * 又不会掩盖真实的大面积高温区域。 */
+constexpr uint32_t kRobustPercentX10 = 995U;   /* 99.5% × 10 */
+
+/*
+ * 孤立坏点判据（P0-5）：某点 raw 比其 8 邻域最大值还高这么多，就判为坏点。
+ * 取值依据：标定斜率 raw ≈ 250.3 counts/℃，故 1500 counts ≈ 6℃。
+ * 真实热点一定连带邻域一起升温（160×120 + 镜头模糊，热点不可能只有 1 px），
+ * 因此 6℃ 的邻域落差足以区分"孤立坏点"与"真实热点"。
+ */
+constexpr uint16_t kBadPixelMarginRaw = 1500U;
+
 /* 7 条命令（§3.2） */
 constexpr uint32_t kCmdGetParam1     = 0x6BB6B66BU;
 constexpr uint32_t kCmdGetParam2     = 0x6BB6B66CU;
@@ -115,6 +139,12 @@ struct ThermalStats {
     uint32_t ffc_rejected;        /* 非 WAIT_ARM 状态下的 FFC 请求 */
     uint16_t fps_x10;
     float last_t_max;
+
+    /* ---- P0-5 坏点抑制的诊断字段（保留原始极值，供定位用）---- */
+    uint32_t last_raw_min;        /* 全场最小 raw（绝对极值） */
+    uint32_t last_raw_max;        /* 全场最大 raw（绝对极值，可能是坏点） */
+    uint32_t last_raw_robust;     /* 99.5 百分位 raw（判阈值实际用的值） */
+    uint32_t last_outlier_cnt;    /* 高于 robust 阈值的像素数（剔除掉的坏点名额） */
 };
 
 /**
@@ -182,6 +212,20 @@ public:
 
     /** @brief 是否正在出帧（供图像回调判断是否重提交） */
     bool IsStreaming() const;
+
+    /**
+     * @brief 最新一帧的"年龄"（毫秒）
+     *
+     * 【P0-1 修复引入】断流保护必须看**帧时间戳**，不能只看缓冲区有没有帧。
+     * GetLatestFrame() 只判断 frame_ready_，帧停摆后仍会返回 true，
+     * 导致原实现里"2 秒无帧"的分支永远进不去。
+     *
+     * @return 距上一帧的毫秒数；UINT32_MAX 表示从未收到过任何帧
+     */
+    uint32_t LastFrameAgeMs() const;
+
+    /** @brief 掉线次数 / 重连成功次数（P0-5 可观测性要求） */
+    void GetLinkCounters(uint32_t *disconnects, uint32_t *reconnects) const;
 
 private:
     ThermalCamera();

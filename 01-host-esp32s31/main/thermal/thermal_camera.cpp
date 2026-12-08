@@ -18,6 +18,7 @@
  */
 #include "thermal_camera.h"
 
+#include <cstdint>
 #include <cstring>
 
 #include "esp_heap_caps.h"
@@ -93,18 +94,32 @@ SemaphoreHandle_t g_image_done = nullptr;
 volatile bool g_image_in_flight = false;
 usb_transfer_t *g_image_xfer = nullptr;
 usb_host_client_handle_t g_client = nullptr;
+/* 事件处理任务句柄：usb_host_client_handle_events() 只能由它调用（P0-3） */
+TaskHandle_t g_event_task = nullptr;
 
-/* USB Host 客户端事件必须在"提交传输的那个任务"里持续处理，
- * 否则中断传输完成事件无人消费 → 回调永不触发 → 命令写超时（实测踩坑，见修复清单 #10）。
- * 这里在命令事务等待期间循环 usb_host_client_handle_events()。 */
+/*
+ * 等待 USB 命令/应答完成信号量。
+ *
+ * 【P0-3 修复】esp-idf 要求每个 usb_host client 的事件**只能由一个任务**处理
+ * （usb_host_client_handle_events 非线程安全）。原实现在这里无条件 pump 事件，
+ * 而 EventTask 也在 pump 同一个 client → 两个任务并发处理，会丢事件、命令超时。
+ *
+ * 现在的规则：
+ *   · 当前任务 == EventTask  → 允许 pump（它就是唯一的合法所有者）
+ *   · 其他任务（AppTask 等） → 只等信号量，由 EventTask 负责处理事件
+ *
+ * 为什么 EventTask 自己也要 pump：OpenDevice() 在 EventTask 上下文里调用
+ * CommandTransaction()，若这里完全不 pump，EventTask 会等自己永远等不到的回调 → 死锁。
+ */
 bool WaitSemWithUsbEvents(SemaphoreHandle_t sem, uint32_t timeout_ms) {
     TickType_t start = xTaskGetTickCount();
-    TickType_t budget = pdMS_TO_TICKS(timeout_ms);
+    const bool is_event_task =
+        (g_event_task != nullptr && xTaskGetCurrentTaskHandle() == g_event_task);
     for (;;) {
         if (xSemaphoreTake(sem, 0) == pdTRUE) {
             return true;
         }
-        if (g_client) {
+        if (is_event_task && g_client) {
             usb_host_client_handle_events(g_client, 0);
         }
         uint32_t elapsed_ms = (xTaskGetTickCount() - start) * portTICK_PERIOD_MS;
@@ -112,7 +127,6 @@ bool WaitSemWithUsbEvents(SemaphoreHandle_t sem, uint32_t timeout_ms) {
             return false;
         }
         vTaskDelay(pdMS_TO_TICKS(1));
-        (void)budget;
     }
 }
 
@@ -289,6 +303,13 @@ void ThermalCamera::EventTask(void *arg) {
         return;
     }
     g_client = self->client_;   /* 供命令事务等待期间处理事件（见 WaitSemWithUsbEvents） */
+    /*
+     * 【P0-3】登记事件处理任务句柄。
+     * 只有本任务可以调用 usb_host_client_handle_events()；
+     * WaitSemWithUsbEvents() 用它判断"当前是否就是事件任务"，
+     * 从而既避免两个任务并发处理同一 client，又避免本任务等自己而死锁。
+     */
+    g_event_task = xTaskGetCurrentTaskHandle();
 
     TickType_t last_scan = 0;
     uint32_t failures = 0;
@@ -422,14 +443,42 @@ esp_err_t ThermalCamera::OpenDevice() {
 
 void ThermalCamera::CloseDevice() {
     if (!device_) {
+        /* 即使没有 device_，也要清掉残留的 in-flight 标志（P0-2） */
+        g_image_in_flight = false;
         return;
     }
-    StopImageStream();
+
+    /*
+     * 【P1-9】设备已判离线时，不要再对已消失的设备发停止命令。
+     * 否则 CommandTransaction 会白等 kUsbAckTimeoutMs，
+     * 并打出两条误导性的 "Enqueue URB error: ESP_ERR_INVALID_STATE"，
+     * 掩盖真正原因（设备掉线）。
+     */
+    if (!device_gone_) {
+        StopImageStream();
+    } else {
+        ESP_LOGW(kTag, "device gone: skip stop-image command (would only time out)");
+        streaming_ = false;
+    }
+
     usb_host_interface_release(client_, device_, interface_num_);
     usb_host_device_close(client_, device_);
     device_ = nullptr;
     streaming_ = false;
     assemble_offset_ = 0;
+
+    /*
+     * 【P0-2】无条件复位 in-flight 标志。
+     *
+     * 原实现：StopImageStream() 只等 200ms（20×10ms）就放弃，
+     * 若此时传输未回调，g_image_in_flight 会残留 true。
+     * 下次重连时 StartImageStream() 的判断是 if (!g_image_in_flight)，
+     * 于是"重连成功却一帧不来"——永久卡死。
+     *
+     * 设备已关闭后，任何残留的传输都必然不会再被消费，直接清零是安全的。
+     */
+    g_image_in_flight = false;
+
     ESP_LOGI(kTag, "MAG160Core closed");
 }
 
@@ -507,7 +556,17 @@ esp_err_t ThermalCamera::StartImageStream() {
         return err;
     }
     streaming_ = true;
-    if (!g_image_in_flight && image_in_xfer_) {
+
+    /*
+     * 【P0-2】每次 StartImageStream 都是"新设备/新会话"，必须强制重新提交取帧。
+     *
+     * 原实现条件是 if (!g_image_in_flight)：一旦上次掉线时该标志残留 true，
+     * 这里就永远不提交，表现为"stream=ON 但 frames 不再增长"。
+     * CloseDevice() 已无条件清零该标志；这里再显式清零一次，
+     * 确保不依赖任何历史状态。
+     */
+    g_image_in_flight = false;
+    if (image_in_xfer_) {
         image_in_xfer_->num_bytes = static_cast<int>(kUsbChunkBytes);
         image_in_xfer_->actual_num_bytes = 0;
         image_in_xfer_->device_handle = device_;
@@ -519,6 +578,7 @@ esp_err_t ThermalCamera::StartImageStream() {
             g_image_in_flight = true;
         } else {
             streaming_ = false;
+            ESP_LOGE(kTag, "image transfer submit failed: %s", esp_err_to_name(err));
             return err;
         }
     }
@@ -679,15 +739,52 @@ bool ThermalCamera::GetLatestFrame(ThermalFrame *out) {
     xSemaphoreTake(frame_mutex_, portMAX_DELAY);
     size_t idx = (write_index_ == 0) ? 1U : 0U;
     bool ok = frame_ready_[idx];
+    uint32_t ts = frame_ts_[idx];
     if (ok) {
         memcpy(out->pixels, frame_bufs_[idx], kPixelBytes);
         out->frame_id = frame_ids_[idx];
         out->fpa_raw = fpa_raws_[idx];
-        out->ts_ms = frame_ts_[idx];
+        out->ts_ms = ts;
         out->ffc_ok = frame_ffc_[idx];
     }
     xSemaphoreGive(frame_mutex_);
+
+    /*
+     * 【P0-1 修复】帧"过期"必须判 false。
+     *
+     * 原实现只看 frame_ready_ —— 一旦收到过一帧，该标志永远为 true，
+     * 于是流停了 GetLatestFrame() 仍返回 true、ComputeHotspot() 仍返回 true，
+     * 里面是**冻结在最后一次成功接收时的旧像素**，
+     * 导致 "2 秒无帧 → link fault" 的分支永远进不去，
+     * 断流保护在首帧之后永久失效（实测：25.7s stream=OFF 后 t_max 恒定 146.6C）。
+     *
+     * 现在：帧龄超过 kFrameStaleMs 直接判 false，
+     * 上层既不会拿旧数据判温，也能正确触发 link fault。
+     */
+    if (ok && ts != 0U) {
+        const uint32_t age = NowMs() - ts;
+        if (age > kFrameStaleMs) {
+            return false;
+        }
+    }
     return ok;
+}
+
+uint32_t ThermalCamera::LastFrameAgeMs() const {
+    const uint32_t last = last_frame_ms_;
+    if (last == 0U) {
+        return UINT32_MAX;   /* 从未收到过帧 */
+    }
+    return NowMs() - last;
+}
+
+void ThermalCamera::GetLinkCounters(uint32_t *disconnects, uint32_t *reconnects) const {
+    if (disconnects != nullptr) {
+        *disconnects = stats_.usb_disconnects;
+    }
+    if (reconnects != nullptr) {
+        *reconnects = stats_.reconnects;
+    }
 }
 
 bool ThermalCamera::ComputeHotspot(hotspot_t *out) {
@@ -700,12 +797,97 @@ bool ThermalCamera::ComputeHotspot(hotspot_t *out) {
     if (!GetLatestFrame(frame)) {
         return false;
     }
+
+    /*
+     * ================================================================
+     * P0-5 坏点抑制（2026-12-08）
+     * ================================================================
+     * 【问题】原实现直接取全帧 raw 最大值作为热点。
+     *   实测该点恒定在 (60,116)、raw≈59452（逼近 16 位满量程 65535），
+     *   四角 TL≈17972 / TR≈25172 / BL≈45020 / BR≈46264（跨度 165℃），
+     *   不符合任何真实场景 —— 这是传感器的固定坏点（或死行）。
+     *   结果：t_max 恒 146℃，绝对阈值 70/90℃ 必然触发，设备永远出不了 CUTOFF。
+     *
+     * 【做法】孤立坏点剔除（isolated bad-pixel rejection），而不是简单降百分位：
+     *   若某点的值比它 8 邻域的最大值还高出 kBadPixelMarginRaw，
+     *   就认为它是孤立坏点，**不参与** t_max 竞争。
+     *
+     *   为什么不用"取 99.5 百分位"：19200 像素的 0.5% = 96 像素，
+     *   真实小元件热点可能小于 96 像素，百分位法会把它一起抹掉，
+     *   等于削弱保护能力。邻域法只杀"孤立尖峰"，真实热点一定连带邻域一起升温，
+     *   不会被误杀。
+     *
+     * 【重要】绕过坏点 ≠ 测温准确。
+     *   本函数只解决"单点坏值导致恒定误报警"这一个问题；
+     *   传感器整体的非均匀性、发射率、环境温度补偿都没在这里处理。
+     *   要拿到真实温度，仍需正确的 FFC 与标定。
+     * ================================================================
+     */
+    const uint16_t *px = frame->pixels;
     thermal_temp_cdeg_t best = -32768;
     uint16_t bx = 0, by = 0;
+
+    /* 诊断用：绝对极值 + 99.5 百分位（用 256 桶直方图近似） */
+    uint16_t rmin = 0xFFFF;
+    uint16_t rmax = 0;
+    static uint32_t hist[256];        /* raw>>8 的直方图（静态，避免占栈） */
+    memset(hist, 0, sizeof(hist));
+
+    for (uint32_t i = 0; i < kPixelCount; ++i) {
+        const uint16_t v = px[i];
+        if (v < rmin) { rmin = v; }
+        if (v > rmax) { rmax = v; }
+        ++hist[v >> 8];
+    }
+
+    /* 99.5% 分位的 raw（仅诊断展示，不用于判定） */
+    const uint32_t target = (kPixelCount * kRobustPercentX10 + 999U) / 1000U;
+    uint32_t cum = 0;
+    uint32_t robust_raw = rmax;
+    for (uint32_t b = 0; b < 256U; ++b) {
+        cum += hist[b];
+        if (cum >= target) {
+            robust_raw = (b << 8) | 0xFFU;   /* 取该桶上界，偏保守 */
+            break;
+        }
+    }
+
+    /* 主循环：孤立坏点剔除后取最大 */
+    uint32_t outlier_cnt = 0;
     for (uint16_t y = 0; y < kHeight; ++y) {
         for (uint16_t x = 0; x < kWidth; ++x) {
-            uint16_t raw = frame->pixels[y * kWidth + x];
-            thermal_temp_cdeg_t t = thermal_apply_cal(thermal_raw_to_cdeg(lut_, raw), &cal_);
+            const uint32_t idx = static_cast<uint32_t>(y) * kWidth + x;
+            const uint16_t raw = px[idx];
+
+            /* 8 邻域最大值（边界取存在的邻居） */
+            uint16_t nb_max = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                const int ny = static_cast<int>(y) + dy;
+                if (ny < 0 || ny >= static_cast<int>(kHeight)) {
+                    continue;
+                }
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0) {
+                        continue;
+                    }
+                    const int nx = static_cast<int>(x) + dx;
+                    if (nx < 0 || nx >= static_cast<int>(kWidth)) {
+                        continue;
+                    }
+                    const uint16_t nv =
+                        px[static_cast<uint32_t>(ny) * kWidth + static_cast<uint16_t>(nx)];
+                    if (nv > nb_max) { nb_max = nv; }
+                }
+            }
+
+            /* 孤立尖峰：自身远高于所有邻居 → 判为坏点，跳过 */
+            if (raw > static_cast<uint16_t>(nb_max + kBadPixelMarginRaw)) {
+                ++outlier_cnt;
+                continue;
+            }
+
+            thermal_temp_cdeg_t t =
+                thermal_apply_cal(thermal_raw_to_cdeg(lut_, raw), &cal_);
             if (t > best) {
                 best = t;
                 bx = x;
@@ -713,6 +895,26 @@ bool ThermalCamera::ComputeHotspot(hotspot_t *out) {
             }
         }
     }
+
+    /* 极端兜底：若整帧都被判为坏点（理论上不可能），退回全帧最大值 */
+    if (best == -32768) {
+        ESP_LOGW(kTag, "all pixels rejected as outliers, fallback to raw max");
+        for (uint32_t i = 0; i < kPixelCount; ++i) {
+            const uint16_t raw = px[i];
+            if (raw == rmax) {
+                best = thermal_apply_cal(thermal_raw_to_cdeg(lut_, raw), &cal_);
+                bx = static_cast<uint16_t>(i % kWidth);
+                by = static_cast<uint16_t>(i / kWidth);
+                break;
+            }
+        }
+    }
+
+    stats_.last_raw_min = rmin;
+    stats_.last_raw_max = rmax;
+    stats_.last_raw_robust = robust_raw;
+    stats_.last_outlier_cnt = outlier_cnt;
+
     out->t_max = thermal_cdeg_to_c(best);
     out->x = bx;
     out->y = by;
