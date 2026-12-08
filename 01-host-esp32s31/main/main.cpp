@@ -97,7 +97,7 @@
 #include "cam_service.h"
 #include "judge.h"
 #include "power_manager.h"
-#include "thermal_camera.h"
+#include "disp/thermal_preview.h"
 #include "thermal_optics.h"
 #include "uart_link.h"
 
@@ -118,8 +118,6 @@ power_config_t    g_pcfg;
 audio_cmd_state_t g_audio_cmd;
 recog_ctx_t       g_recog;
 
-/* 热像伪彩帧 9600 B：放 PSRAM（同 element_map 原因） */
-uint16_t *g_palette = nullptr;
 
 /* 运行期观测值（app_ctx_t 不含这些字段，由本文件维护） */
 float    g_last_t_max = 0.0f;
@@ -128,6 +126,11 @@ uint32_t g_frame_count = 0;
 uint8_t  g_display_mode = 0;
 
 uint32_t NowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL); }
+
+/* 热像断流判据（ms）：参考实现源帧率 15 fps，2 s 无新帧即判断流（与旧实现一致） */
+constexpr uint32_t kThermalStaleMs = 2000U;
+/* 最近一次热像帧龄（ms），由判温块每 66 ms 刷新，供 1 Hz 日志判断 stream 状态 */
+uint32_t g_frame_age_ms = 0xFFFFFFFFU;
 
 /* ===================================================================== */
 /* USB CDC 镜像输出（2026-12-08 新增，给检验网站用）                       */
@@ -147,7 +150,6 @@ uint32_t NowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
 namespace {
 /* 只需容纳"热像帧 9600 + 帧开销 7"，不必按全局 40000 上限分配 */
 uint8_t g_mirror_buf[LINK_THERMAL_PAYLOAD_BYTES + LINK_OVERHEAD_BYTES + 16U];
-uint32_t g_mirror_thermal_ms = 0;
 uint32_t g_mirror_status_ms = 0;
 uint32_t g_mirror_thermal_cnt = 0;
 uint32_t g_mirror_status_cnt = 0;
@@ -219,45 +221,6 @@ static void UsbWriteFrame(const uint8_t *buf, size_t n)
     g_mirror_bytes_written += static_cast<uint32_t>(off);
 }
 
-/** 镜像热像帧（0x01，80×60 RGB565，9600 B）
- *
- *  ⚠ **2026-12-08 实机结论：默认关闭。**
- *
- *  实测：单帧 9607 B 的整块写入会让 AppTask 卡在
- *  usb_serial_jtag_write_bytes() 里出不来（日志在 1947 ms 后全部消失、
- *  1 Hz 的 [THERMAL]/[F103] 行再也不出现）——
- *  这违反"保护链必须存活"的硬约束，因此必须停用。
- *
- *  已验证可用的是**小帧**（状态帧 17 B：实测 32 帧 / CRC 全对，网站能正常解析）。
- *
- *  要恢复网站实时画面，正解不是硬写大块，而是**分片传输**：
- *  把 9600 B 切成 ≤400 B 的分片帧逐片发送，由网站按序号重组。
- *  这一步需要固件与网站同时改，尚未实现（已在文档里如实标注）。
- */
-constexpr bool kMirrorThermalEnabled = false;
-
-static void MirrorThermalToUsb(const uint16_t *palette, uint32_t now)
-{
-    if (!kMirrorThermalEnabled) {
-        return;   /* 见上方说明：大帧阻塞，默认停用 */
-    }
-    if (palette == nullptr) {
-        return;
-    }
-    if (g_mirror_thermal_ms != 0U && (now - g_mirror_thermal_ms) < 500U) {
-        return;   /* 2 fps 限速：兼顾网站可视 + 不拖慢判温（实测 5 fps 会拖到 9 fps） */
-    }
-    g_mirror_thermal_ms = now;
-    const size_t n = link_pack(g_mirror_buf, sizeof(g_mirror_buf), LINK_TYPE_THERMAL,
-                               reinterpret_cast<const uint8_t *>(palette),
-                               LINK_THERMAL_PAYLOAD_BYTES);
-    if (n > 0U) {
-        UsbWriteFrame(g_mirror_buf, n);
-        ++g_mirror_thermal_cnt;
-    }
-}
-
-/** 镜像状态帧（0x02，8 B），限 1 Hz */
 static void MirrorStatusToUsb(uint32_t now)
 {
     if (g_mirror_status_ms != 0U && (now - g_mirror_status_ms) < 1000U) {
@@ -642,7 +605,6 @@ static void AudioPollTask(void *) {
 /* 任务 3：主状态机 + 判定（prio 3）                                       */
 /* ===================================================================== */
 static void AppTask(void *) {
-    thermal::ThermalCamera &cam = thermal::Camera();
     uint32_t last_judge_ms = 0;
     uint32_t last_status_tx = 0;
     link_state_t prev_state = g_ctx.state;
@@ -672,38 +634,51 @@ static void AppTask(void *) {
             last_judge_ms = now;
 
             /*
-             * 【P0-1 修复】断流判断必须**独立于** ComputeHotspot() 的返回值。
+             * 【2026-12-08 架构切换】热像源改为参考实现 disp/thermal_preview.c
              *
-             * 原实现把这个判断放在 else-if 里，只有 ComputeHotspot() 返回 false 才检查。
-             * 但 GetLatestFrame() 原来看的是"缓冲区有没有帧"，收到首帧后该标志永远 true
-             * → ComputeHotspot() 永远返回 true → 断流分支永远进不去
-             * → 断流保护在首帧之后永久失效（实测 25.7s stream=OFF 后 t_max 恒定 146.6C）。
+             * 旧实现（thermal_camera.cpp）的问题：
+             *   1) USB host 配置 intr_flags=0，实测间歇性 `USB bus empty: 0 devices`
+             *   2) 测温用自拟的线性公式，室温读出 63~67℃（真值 27℃）
+             *   3) 未实现 FFC 校正，把固定空间偏置误判成"传感器大偏置"
              *
-             * 现在两件事分开做：
-             *   1) 先按帧龄判断链路健康（完全不依赖有没有像素可取）
-             *   2) 再决定要不要拿这帧去判温
+             * 新实现（原样移植 llc-5/STM-ESP-MAG160）：
+             *   · USB host: skip_phy_setup=false + intr_flags=ESP_INTR_FLAG_LEVEL1
+             *   · 测温   : temp_lut.h 双线性查表 T(raw, fpa)
+             *   · 校正   : 上电 FFC + 每 FFC_INTERVAL_MS 一次
+             *   · 坏点   : th_find_extremes() 9 邻域均值 + DIFF_LIMIT 剔除 + 裁边 14px
+             *   · 出图   : 160×120 8bit 伪彩索引，SPI 逐行发给 STM32（在 thermal_run 内自发）
+             *
+             * 本工程只读它的热点快照（temperature 单位 0.01℃），判温/保护链逻辑不变。
              */
-            const uint32_t frame_age = cam.LastFrameAgeMs();
-            hotspot_t hs;
-            const bool has_frame = cam.ComputeHotspot(&hs);
+            thermal_hotspot_t spot;
+            thermal_get_hotspot(&spot);
 
-            if (has_frame) {
+            /* 帧龄：用"帧计数是否还在变"来判断，比时间戳更贴合新模块 */
+            static uint32_t s_last_spot_frames = 0;
+            static uint32_t s_spot_last_change_ms = 0;
+            if (spot.frames != s_last_spot_frames) {
+                s_last_spot_frames = spot.frames;
+                s_spot_last_change_ms = now;
+            }
+            const uint32_t frame_age =
+                (s_spot_last_change_ms == 0U) ? 0xFFFFFFFFU : (now - s_spot_last_change_ms);
+            g_frame_age_ms = frame_age;
+
+            if (spot.valid && frame_age <= kThermalStaleMs) {
+                hotspot_t hs = {};
+                hs.t_max = static_cast<float>(spot.t_max_mc) / 100.0f;   /* 0.01℃ → ℃ */
+                hs.x = spot.x;
+                hs.y = spot.y;
+
                 g_last_t_max = hs.t_max;
                 g_last_frame_ms = now;
                 ++g_frame_count;
 
                 judge_result_t jr = judge_feed(&g_judge, &hs, now);
                 HandleJudgeResult(jr, hs, now);
-
-                /* 推帧给 F103 屏显（80×60 RGB565 = 9600 B） */
-                if (g_palette != nullptr && cam.RenderPalette80x60(g_palette)) {
-                    (void)Link().SendThermalFrame(g_palette);
-                    /* 同时镜像一份到 USB CDC，供检验网站 WebSerial 显示（5 fps 限速） */
-                    MirrorThermalToUsb(g_palette, now);
-                }
             }
 
-            /* 断流保护：帧龄 > kFrameStaleMs 即判链路故障，与有无像素无关（§6）
+            /* 断流保护：帧龄 > kThermalStaleMs 即判链路故障，与有无像素无关（§6）
              *
              * 断流上报**做边沿+限速**（2026-12-08 实机修复）
              *
@@ -718,7 +693,7 @@ static void AppTask(void *) {
              */
             static bool s_link_fault_active = false;
             static uint32_t s_link_fault_last_ms = 0;
-            if (frame_age > thermal::kFrameStaleMs) {
+            if (frame_age > kThermalStaleMs) {
                 const bool first_fault = !s_link_fault_active;
                 if (first_fault || (now - s_link_fault_last_ms) >= 5000U) {
                     s_link_fault_active = true;
@@ -731,7 +706,7 @@ static void AppTask(void *) {
                     ESP_LOGE(kTag,
                              "thermal link fault (%s, >%u ms no frame, age=%u) -> CUTOFF path",
                              first_fault ? "BEGIN" : "ongoing",
-                             (unsigned)thermal::kFrameStaleMs, (unsigned)frame_age);
+                             (unsigned)kThermalStaleMs, (unsigned)frame_age);
                 }
             } else if (s_link_fault_active) {
                 /* 帧恢复：清故障标志并打一行恢复日志（便于判断重连是否生效） */
@@ -783,60 +758,38 @@ static void AppTask(void *) {
 
             /*
              * 热像观测行（1 Hz）：让用户在 COM8 串口上能持续看到热像是否在跑。
-             * 说明：热像**像素帧**走 UART1(IO38/IO13) 发给 F103，不在本 CDC 口上；
-             *      这里打印的是热像的统计与热点坐标，用于确认链路在出帧。
+             * 说明：热像**像素索引帧**走 SPI(IO9/IO8/IO12/IO15) 发给 F103 屏幕，
+             *      不再走 UART1；这里打印的是热像统计与热点坐标，用于确认在出帧。
              */
             {
-                thermal::ThermalStats ts = {};
-                cam.GetStats(&ts);
-                hotspot_t hs = {};
-                const bool has_hs = cam.ComputeHotspot(&hs);
+                thermal_hotspot_t spot;
+                thermal_get_hotspot(&spot);
 
                 /*
-                 * 【P1-6 修复】fps 用驱动算出的真实值，不再打固定字符串 "15.0"。
-                 * thermal_camera.cpp 已维护 stats_.fps_x10（每 1 s 结算，0.1 fps 精度）。
+                 * 字段来源（2026-12-08 架构切换后）：
+                 *   frames  = 参考模块的 frame_count（累计有效帧）
+                 *   t_max   = temp_lut 双线性查表结果（0.01℃ → ℃），非自拟线性公式
+                 *   min     = 最低温（同表反查）
+                 *   fps     = 参考模块按 2 s 窗口结算的真实帧率
+                 *   stream  = 有帧且在 kThermalStaleMs 内更新过
+                 *   ffc     = 上电 FFC 是否完成
                  *
-                 * 同时补上坏点抑制的诊断字段（P0-5）：
-                 *   raw_max = 绝对极值（可能仍是那个坏点）
-                 *   raw_p995 = 99.5 百分位（稳健统计参照）
-                 *   outlier = 被判为孤立坏点而剔除的像素数
-                 *   disc/reconn = 掉线次数 / 重连成功次数（不允许用重试掩盖问题）
+                 * 旧实现里的 raw[min/max/p50/p90/p995]/outlier/BANDS 诊断字段已移除：
+                 *   那是为了排查"自拟公式下 27℃ 读成 67℃"而加的；
+                 *   换成查表 + FFC 后室温直接读 27℃，不再需要这组诊断。
                  */
                 ESP_LOGI(kTag,
-                         "[THERMAL] state=%s frames=%u t_max=%.1fC @(%u,%u) "
-                         "dropped=%u malformed=%u fps=%.1f stream=%s "
-                         "raw[min=%u max=%u p50=%u p90=%u p995=%u] outlier=%u disc=%u reconn=%u",
+                         "[THERMAL] state=%s frames=%u t_max=%.2fC t_min=%.2fC @(%u,%u) "
+                         "fps=%.1f stream=%s ffc=%s",
                          app_state_name(g_ctx.state),
-                         (unsigned)ts.frames_received,
-                         has_hs ? hs.t_max : 0.0f,
-                         (unsigned)(has_hs ? hs.x : 0),
-                         (unsigned)(has_hs ? hs.y : 0),
-                         (unsigned)ts.frames_dropped,
-                         (unsigned)ts.frames_malformed_temp,
-                         (double)ts.fps_x10 / 10.0,
-                         cam.IsStreaming() ? "ON" : "OFF",
-                         (unsigned)ts.last_raw_min,
-                         (unsigned)ts.last_raw_max,
-                         (unsigned)ts.last_raw_p50,
-                         (unsigned)ts.last_raw_p90,
-                         (unsigned)ts.last_raw_robust,
-                         (unsigned)ts.last_outlier_cnt,
-                         (unsigned)ts.usb_disconnects,
-                         (unsigned)ts.reconnects);
-
-                /* 空间形状诊断：6 个横带的均值（每 10 s 一次，用于判断"大偏置"的空间形态） */
-                static uint32_t s_bands_ms = 0;
-                if ((now - s_bands_ms) >= 10000U) {
-                    s_bands_ms = now;
-                    ESP_LOGI(kTag,
-                             "[BANDS] mean=%u/%u/%u/%u/%u/%u max=%u/%u/%u/%u/%u/%u",
-                             (unsigned)ts.band_mean[0], (unsigned)ts.band_mean[1],
-                             (unsigned)ts.band_mean[2], (unsigned)ts.band_mean[3],
-                             (unsigned)ts.band_mean[4], (unsigned)ts.band_mean[5],
-                             (unsigned)ts.band_max[0], (unsigned)ts.band_max[1],
-                             (unsigned)ts.band_max[2], (unsigned)ts.band_max[3],
-                             (unsigned)ts.band_max[4], (unsigned)ts.band_max[5]);
-                }
+                         (unsigned)spot.frames,
+                         (double)spot.t_max_mc / 100.0,
+                         (double)spot.t_min_mc / 100.0,
+                         (unsigned)spot.x, (unsigned)spot.y,
+                         (double)spot.fps_x10 / 10.0,
+                         (spot.valid && g_frame_age_ms <= kThermalStaleMs) ? "ON" : "OFF",
+                         spot.ffc_done ? "DONE" : "WAIT");
+            }
 
                 /*
                  * 【2026-12-08 精简说明】
@@ -875,7 +828,6 @@ static void AppTask(void *) {
                              (unsigned)g_usb_cmd_rx, (unsigned)g_usb_cmd_bad);
                 }
             }
-        }
 
         vTaskDelay(pdMS_TO_TICKS(10));
         (void)esp_task_wdt_reset();   /* P1-8 喂狗 */
@@ -889,13 +841,6 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "================================================");
     ESP_LOGI(kTag, " Thermal Guard - ESP32-S31 FULL FIRMWARE (integrated)");
     ESP_LOGI(kTag, "================================================");
-
-    /* 1) PSRAM 伪彩缓冲 9600 B */
-    g_palette = static_cast<uint16_t *>(
-        heap_caps_malloc(LINK_THERMAL_PAYLOAD_BYTES, MALLOC_CAP_SPIRAM));
-    if (g_palette == nullptr) {
-        ESP_LOGE(kTag, "PSRAM alloc failed (palette)");
-    }
 
     /* 2) 事件队列 + HAL 注入 + 状态机 */
     app_evt_queue_init(&g_q);
@@ -946,40 +891,35 @@ extern "C" void app_main(void) {
         (void)Link().Start();
     }
 
-    /* 7) 热像（USB Host MAG160；模块内部自带 usb/event/calc 任务） */
-    err = thermal::Camera().Initialize();
-    ESP_LOGI(kTag, "thermal init -> %s", esp_err_to_name(err));
-    if (err == ESP_OK) {
-        (void)thermal::Camera().Start();
-
-        /*
-         * 开机自校准（FFC）—— 实机诊断发现的必要步骤。
-         *
-         * 【问题】未做 FFC 时每个像素的非均匀性偏置完全不同：
-         *   实测 raw min=0 / max=54816（差 3 倍），四角 TL=18456 / BR=42420，
-         *   导致热点恒在 (60,116) 且温度虚高到 128℃，
-         *   开机即触发误断电（CUTOFF），整个生命周期进不到 WAIT_ARM，
-         *   而 §3.2 规定 FFC 只在 WAIT_ARM 允许 → 形成死锁，永远无法校准。
-         *
-         * 【处理】在启动 AppTask（状态机）之前，先等首帧到达，
-         *   用 LINK_STATE_WAIT_ARM 作为参数调用一次 RequestFfc()。
-         *   这符合 §3.2 本意（运行期非法状态仍拒绝 FFC），
-         *   只是把"开机自校准"提前到状态机接管之前。
-         */
-        ESP_LOGI(kTag, "waiting for first thermal frame before FFC ...");
-        int wait_ms = 0;
-        while (!thermal::Camera().IsStreaming() && wait_ms < 5000) {
-            vTaskDelay(pdMS_TO_TICKS(100));
-            wait_ms += 100;
+    /* 7) 热像 + 屏幕出图（USB Host MAG160 → 160×120 索引 → SPI 发给 F103）
+     *
+     * 【2026-12-08 架构切换】整块换成参考实现 disp/thermal_preview.c：
+     *   · 它自己装 USB Host、自己取流、自己算温（temp_lut 查表 + FFC）、
+     *     自己生成伪彩索引、自己用 SPI 逐行发给 F103 并等 READY 握手。
+     *   · 因此本文件**不再**需要 thermal_camera 的 Initialize/Start/RequestFfc，
+     *     也不需要 RenderPalette80x60 + SendThermalFrame（UART 热像通路已废弃）。
+     *   · 开机 FFC 由参考模块内部完成（预热 FFC_WARMUP_FRAMES 帧后自动触发），
+     *     不需要这里的"等首帧 → 手动调 FFC"补丁。
+     *
+     * 【铁律不变】热像失败只降级识别/显示，绝不阻断保护链：
+     *   thermal_run() 放到独立任务里跑，它返回错误也只是该任务退出，
+     *   AppTask 仍照常运行，断流判据会按 kThermalStaleMs 转入 CUTOFF。
+     */
+    {
+        BaseType_t ok = xTaskCreate(
+            [](void *) {
+                const esp_err_t e = thermal_run();
+                ESP_LOGE(kTag, "thermal_run exited: %s", esp_err_to_name(e));
+                vTaskDelete(nullptr);
+            },
+            "thermal", 8192, nullptr, 6, nullptr);
+        if (ok == pdPASS) {
+            ESP_LOGI(kTag,
+                     "thermal+display task started (USB host + temp LUT + FFC + SPI 160x120)");
+        } else {
+            ESP_LOGE(kTag, "thermal task create FAILED -> display degraded, "
+                           "protection chain still ACTIVE");
         }
-        ESP_LOGI(kTag, "first frame after %d ms, streaming=%d",
-                 wait_ms, thermal::Camera().IsStreaming() ? 1 : 0);
-        /* 再等 2 帧稳定，避免在校准过程中读到半帧 */
-        vTaskDelay(pdMS_TO_TICKS(200));
-
-        esp_err_t ferr = thermal::Camera().RequestFfc(LINK_STATE_WAIT_ARM);
-        ESP_LOGI(kTag, "boot FFC -> %s", esp_err_to_name(ferr));
-        vTaskDelay(pdMS_TO_TICKS(500));   /* 让快门动作完成 */
     }
 
     /* 8) 语音服务 */

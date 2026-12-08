@@ -25,18 +25,17 @@
 #include "key.h"
 #include "protect.h"
 #include "app.h"
+#include "spi_display.h"   /* SPI 热像显示（参考实现移植） */
 
 /* ===================================================================== */
 /* 静态上下文                                                            */
 /* ===================================================================== */
 static display_status_t s_status;
-static uint32_t s_last_display_ms = 0;
 static uint32_t s_last_status_tx_ms = 0;
 static uint32_t s_last_key_ms = 0;
 
 /* 热像帧 / 可见光帧行缓冲（F103 20 KB RAM：热像帧 9600 B 由 link 模块缓存，
  * 显示时直接读 link_get_thermal_view()，无需二次拷贝） */
-static uint16_t s_visible_line[160];
 
 /* 软到站（§3.7）：运动定时 + 基准帧比对 */
 static uint32_t s_move_start_ms = 0;
@@ -44,8 +43,6 @@ static uint32_t s_move_timeout_ms = CONFIG_MOVE_TIMEOUT_MS;
 static bool     s_moving = false;
 
 /* 屏上诊断（2026-12-08 联调）：实际画出热像的次数与最近一次绘制的时刻 */
-static uint32_t s_thermal_draw_cnt = 0;
-static uint32_t s_last_thermal_draw_ms = 0;
 
 /* ===================================================================== */
 /* 链路命令回调                                                          */
@@ -65,7 +62,6 @@ static void on_link_cmd(const link_cmd_rx_t *cmd)
         key_clear_estop_latch();
         s_status.locked = 0U;
         s_status.mode = DISP_MODE_IDLE;
-        display_clear(DISP_BLACK);
         break;
     case LINK_CMD_FORWARD:
     case LINK_CMD_BACKWARD:
@@ -107,7 +103,6 @@ static void on_key_event(key_event_t ev)
         break;
     case KEY_EV_LONG:
         /* §3.7/§11.2：长按先本地自恢复显示与链路，再发 cmd11 */
-        display_clear(DISP_BLACK);
         s_status.mode = DISP_MODE_IDLE;
         s_status.locked = 0U;
         (void)link_send_cmd(LINK_CMD_KEY_LONG, 0, s_tx_seq++);
@@ -205,8 +200,15 @@ void app_init(void)
     key_set_callback(on_key_event);
 
     /* 5. 显示 */
-    (void)display_init();
-    display_clear(DISP_BLACK);
+    /*
+     * 【2026-12-08 架构切换】屏幕改由 spidisplay/spi_display.c 驱动
+     *（移植自 llc-5/STM-ESP-MAG160 的 STM32 端），
+     * 按 160×120 原生 1:1 显示 ILI9341，替掉原来 80×60 ×4 放大方案。
+     * 原 display.c（UART 热像 + 状态条）不再初始化：
+     * 两套驱动都通过 PA0/PA1/PA2/PA5/PA7 操作同一块 ILI9341，
+     * 同时初始化会互相踩屏，因此只保留 SPI 这一套。
+     */
+    spi_display_init();
 
     /* 6. 链路（USART1 + DMA） */
     link_init();
@@ -224,8 +226,6 @@ void app_init(void)
     s_status.t_max = 0.0f;
     s_status.line1[0] = '\0';
     s_status.line2[0] = '\0';
-    display_text(40, 100, "THERMAL GUARD", DISP_YELLOW, DISP_BLACK, 2U);
-    display_text(40, 130, "F103 READY", DISP_GREEN, DISP_BLACK, 2U);
 }
 
 void app_loop(uint32_t now_ms)
@@ -302,53 +302,19 @@ void app_loop(uint32_t now_ms)
         s_status.mode = DISP_MODE_IDLE;
     }
 
-    /* 5. 显示刷新（限帧率） */
-    if (timebase_expired(s_last_display_ms, 1000U / CONFIG_DISPLAY_FPS_TARGET)) {
-        s_last_display_ms = now_ms;
-        if (s_status.source == DISP_SRC_THERMAL) {
-            link_thermal_view_t tv;
-            if (link_get_thermal_view(&tv)) {
-                /*
-                 * 【2026-12-08 修复】原来这里有一行 `s_status.t_max = 0.0f;`
-                 * （注释写"最高温由 S31 状态帧给出"），但它把刚同步进来的
-                 * t_max 又清成 0，导致屏上永远是 0.0℃。已删除。
-                 */
-                display_draw_thermal(tv.pixels,
-                                     (uint16_t)0xFFFF, (uint16_t)0xFFFF,
-                                     s_status.mode == DISP_MODE_ALARM);
-                ++s_thermal_draw_cnt;
-                /* 记录最近一次真正画出热像的时刻，用于屏上诊断判定"图像是否在流" */
-                s_last_thermal_draw_ms = now_ms;
-            }
-        } else {
-            /* 可见光预览：逐行流式（§3.7，38400 B 无法整帧缓存） */
-            (void)s_visible_line;
-        }
-        display_draw_status(&s_status);
-
-        /*
-         * 屏上诊断行（2026-12-08 联调用）：
-         * 直接把"收到多少帧 / 画出多少次 / 距今多久"打在屏底，
-         * 现场不用接串口就能判断链路是否在出帧。
-         *   RX = 链路收到的有效帧总数（含热像/状态/ack）
-         *   IMG = 实际画出的热像帧数（应≈RX 的热像部分）
-         *   age = 距上一帧的毫秒数（>2000 说明断流）
-         */
-        {
-            link_stats_t ls;
-            char dib[48];
-            link_get_stats(&ls);
-            /* age 用"距上次真正画出热像"的毫秒数：比"距上一条任何帧"更能反映
-             * 图像是否在流（状态帧 1 Hz 也会刷新 last_rx，会掩盖热像断流）。 */
-            const uint32_t img_age =
-                (s_thermal_draw_cnt > 0U) ? (now_ms - s_last_thermal_draw_ms) : 9999U;
-            snprintf(dib, sizeof(dib), "RX=%lu IMG=%lu age=%lu",
-                     (unsigned long)ls.rx_frames,
-                     (unsigned long)s_thermal_draw_cnt,
-                     (unsigned long)img_age);
-            display_text(2, 232, dib, DISP_CYAN, DISP_BLACK, 1U);
-        }
-    }
+    /* 5. 热像显示（SPI 从机轮询，移植自参考实现）
+     *
+     * 与旧实现的区别：
+     *   旧：ESP32 经 UART1 发 80×60 RGB565(9600B) → 本端 display.c 放大 ×4 写屏。
+     *   新：ESP32 经 SPI 发 160×120 8bit 调色板索引（每行 166B 一包）
+     *       → 本端 spi_display.c 收包 + 查调色板 + 原生 1:1 写屏。
+     *
+     * 为什么每轮都调用而不是限帧率：
+     *   spi_display_poll() 只在"收到完整一包"时才画一行，没包立即返回；
+     *   ESP32 侧有 READY 握手节流，不会把本端压死。
+     *   若这里再加限帧，反而会因为错过 READY 时序而丢行。
+     */
+    (void)spi_display_poll();
 }
 
 /* ===================================================================== */

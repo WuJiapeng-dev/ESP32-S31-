@@ -400,3 +400,26 @@ ADC（录音）与 DAC（播放）需要的 PLL 倍频不同，**同一时刻只
 代码：`Es8389SetDacRef(bool)`。TtsTask / 播放测试音在**播报前切 DAC 态并拉高 IO7**，
 播报后**拉低 IO7 回静音并切回 ADC 态**恢复录音。
 本项目不是全双工同时录放（识别完才播报），因此切换方式可行。
+
+---
+
+## 【2026-12-08 架构变更】屏幕出图改走 SPI（160×120 原生显示）
+
+屏幕出图从 **UART1 传 80×60 RGB565** 改为 **SPI 传 160×120 8bit 伪彩索引**，
+依据并移植开源参考实现 [llc-5/STM-ESP-MAG160](https://github.com/llc-5/STM-ESP-MAG160)。
+
+**新增 4 根线（P1 排针）**：
+
+| 信号 | ESP32-S31 | F103 | 方向 |
+| --- | --- | --- | --- |
+| SCK | IO9 | PB13（SPI2_SCK） | S31 → F103 |
+| MOSI | IO8 | PB15（SPI2_MOSI） | S31 → F103 |
+| CS | IO12 | PB12（SPI2_NSS） | S31 → F103 |
+| READY | IO15 | PB10 | F103 → S31 |
+
+**UART1（IO38/IO13）保留**，仍用于控制命令/状态上报/按键。
+
+**同时修正**：测温改用 	emp_lut.h 双线性查表 + FFC 校正（室温由误读 63~67℃ 修正为 **27℃**）；
+坏点剔除改用参考的 9 邻域均值 + 裁边 14 px；USB Host intr_flags 改为 ESP_INTR_FLAG_LEVEL1。
+
+**完整说明见 [docs/架构变更-SPI显示.md](docs/架构变更-SPI显示.md)。**

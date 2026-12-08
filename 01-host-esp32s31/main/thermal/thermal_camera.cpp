@@ -374,7 +374,45 @@ esp_err_t ThermalCamera::OpenDevice() {
     uint8_t addrs[8] = {0};
     int count = 0;
     if (usb_host_device_addr_list_fill(sizeof(addrs), addrs, &count) != ESP_OK || count == 0) {
+        /*
+         * 诊断（2026-12-08）：区分"总线上一台设备都没有"与"有设备但不是 MAG160"。
+         * count==0 表示主机侧完全没有看到任何 USB 设备 —— 那是物理层问题
+         * （没插上 / VBUS 无电 / 线断 / 模组坏了），固件再怎么重试也没用。
+         */
+        static uint32_t s_bus_empty_log_ms = 0;
+        const uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+        if (s_bus_empty_log_ms == 0U || (now_ms - s_bus_empty_log_ms) >= 5000U) {
+            s_bus_empty_log_ms = now_ms;
+            ESP_LOGW(kTag,
+                     "USB bus empty: 0 device(s) on host port (MAG160 physically absent?)");
+        }
         return ESP_ERR_NOT_FOUND;
+    }
+
+    /*
+     * 诊断：把总线上每台设备的 VID/PID 打出来（每 5 s 一次，避免刷屏）。
+     * 若看到 0x833C 说明设备在但打开/配置失败；看不到说明插的不是 MAG160。
+     */
+    {
+        static uint32_t s_bus_scan_log_ms = 0;
+        const uint32_t now_ms2 = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+        if (s_bus_scan_log_ms == 0U || (now_ms2 - s_bus_scan_log_ms) >= 5000U) {
+            s_bus_scan_log_ms = now_ms2;
+            for (int i = 0; i < count; ++i) {
+                usb_device_handle_t d = nullptr;
+                if (usb_host_device_open(client_, addrs[i], &d) != ESP_OK || d == nullptr) {
+                    ESP_LOGW(kTag, "USB dev addr=%u: open failed", (unsigned)addrs[i]);
+                    continue;
+                }
+                const usb_device_desc_t *dd = nullptr;
+                if (usb_host_get_device_descriptor(d, &dd) == ESP_OK && dd != nullptr) {
+                    ESP_LOGW(kTag, "USB dev addr=%u: VID=0x%04X PID=0x%04X (want VID=0x%04X PID=0x%04X)",
+                             (unsigned)addrs[i], (unsigned)dd->idVendor, (unsigned)dd->idProduct,
+                             (unsigned)kUsbVid, (unsigned)kUsbPid1);
+                }
+                usb_host_device_close(client_, d);
+            }
+        }
     }
 
     for (int i = 0; i < count; ++i) {
