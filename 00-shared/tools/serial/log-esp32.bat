@@ -1,10 +1,12 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 rem View ESP32-S31 serial log (USB CDC). Auto-pick COM or pass: log-esp32.bat COM5
 setlocal
 cd /d "%~dp0"
 
-rem ---------- Ñ¡Ôñ´ø pyserial µÄ python ----------
+rem ---------- é€‰æ‹©å¸¦ pyserial çš„ python ----------
 set PYBIN=
 if not "%SERIAL_PYTHON%"=="" if exist "%SERIAL_PYTHON%" set PYBIN=%SERIAL_PYTHON%
 if "%PYBIN%"=="" if exist "C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe" set PYBIN=C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe
@@ -16,14 +18,14 @@ if "%PYBIN%"=="" (
 )
 :got_py
 if "%PYBIN%"=="" (
-  echo [´íÎó] ÕÒ²»µ½´ø pyserial µÄ python ½âÊÍÆ÷
+  echo [é”™è¯¯] æ‰¾ä¸åˆ°å¸¦ pyserial çš„ python è§£é‡Šå™¨
   echo.
-  echo   ÒÑ³¢ÊÔ:
-  echo     1. »·¾³±äÁ¿ SERIAL_PYTHON
+  echo   å·²å°è¯•:
+  echo     1. ç¯å¢ƒå˜é‡ SERIAL_PYTHON
   echo     2. C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe
-  echo     3. ÏµÍ³ PATH ÖĞµÄ python
+  echo     3. ç³»ç»Ÿ PATH ä¸­çš„ python
   echo.
-  echo   ÔõÃ´ĞŞ£¨ÈÎÑ¡ÆäÒ»£©:
+  echo   æ€ä¹ˆä¿®ï¼ˆä»»é€‰å…¶ä¸€ï¼‰:
   echo     a^) set SERIAL_PYTHON=C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe
   echo     b^) pip install pyserial
   exit /b 1

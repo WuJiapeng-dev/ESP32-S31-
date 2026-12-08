@@ -1,4 +1,4 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 cd /d "%~dp0.."
-call "иуб╪ESP32-ххоЯ.bat" %*
+call "Г┐╖Е╫∙ESP32-Г┐╜Е┐▐.bat" %*

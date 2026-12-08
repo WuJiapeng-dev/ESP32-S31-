@@ -1,12 +1,12 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 REM ============================================================
-REM  build_arduino.bat - ±àÒë Arduino ¹Ç¼Ü
+REM  build_arduino.bat - ç¼–è¯‘ Arduino éª¨æ¶
 REM
-REM  ¹¤³Ì£º06-arduino-skeleton\thermal_guard_arduino\
-REM  Ä¿±ê£ºesp32:esp32:esp32s3
+REM  å·¥ç¨‹ï¼š06-arduino-skeleton\thermal_guard_arduino\
+REM  ç›®æ ‡ï¼šesp32:esp32:esp32s3
 REM
-REM  ÌáÊ¾´Ê16 6.6£º¹¤¾ßÁ´È±Ê§Ê±Êä³ö"È±Ê²Ã´ + ÔõÃ´×°"£¬²»Î±Ôì²úÎï
+REM  æç¤ºè¯16 6.6ï¼šå·¥å…·é“¾ç¼ºå¤±æ—¶è¾“å‡º"ç¼ºä»€ä¹ˆ + æ€ä¹ˆè£…"ï¼Œä¸ä¼ªé€ äº§ç‰©
 REM ============================================================
 cd /d "%~dp0.."
 
@@ -15,60 +15,60 @@ set OUT=%CD%\06-arduino-skeleton\build
 set SHARED_INC=%CD%\00-shared\include
 
 echo ============================================
-echo   ±àÒë Arduino ¹Ç¼Ü
+echo   ç¼–è¯‘ Arduino éª¨æ¶
 echo ============================================
-echo   ¹¤³Ì: %SKETCH%
+echo   å·¥ç¨‹: %SKETCH%
 echo.
 
 where arduino-cli >nul 2>&1
 if errorlevel 1 (
-    echo [È±ÉÙ¹¤¾ßÁ´] arduino-cli Î´°²×°
+    echo [ç¼ºå°‘å·¥å…·é“¾] arduino-cli æœªå®‰è£…
     echo.
-    echo ---- ÔõÃ´×°£¨ÈÎÑ¡ÆäÒ»£©----
-    echo   ·½Ê½ A ^(winget^):
+    echo ---- æ€ä¹ˆè£…ï¼ˆä»»é€‰å…¶ä¸€ï¼‰----
+    echo   æ–¹å¼ A ^(winget^):
     echo         winget install ArduinoSA.CLI
-    echo   ·½Ê½ B ^(PowerShell ¹ÜÀíÔ±^):
+    echo   æ–¹å¼ B ^(PowerShell ç®¡ç†å‘˜^):
     echo         irm https://raw.githubusercontent.com/arduino/arduino-cli/master/install.ps1 ^| iex
-    echo   ·½Ê½ C: ×° Arduino IDE 2.x£¨×Ô´ø arduino-cli£©
+    echo   æ–¹å¼ C: è£… Arduino IDE 2.xï¼ˆè‡ªå¸¦ arduino-cliï¼‰
     echo.
-    echo ---- ×°Íêºó»¹Ğè×° ESP32 core ----
+    echo ---- è£…å®Œåè¿˜éœ€è£… ESP32 core ----
     echo         arduino-cli config init
     echo         arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
     echo         arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
     echo.
-    echo [½á¹û] Arduino °æÎ´±àÒë£¨È±¹¤¾ßÁ´£¬·Ç´úÂëÎÊÌâ£©
+    echo [ç»“æœ] Arduino ç‰ˆæœªç¼–è¯‘ï¼ˆç¼ºå·¥å…·é“¾ï¼Œéä»£ç é—®é¢˜ï¼‰
     echo.
-    echo ËµÃ÷£ºÒµÎñÂß¼­ÒÑÓÃÖ÷»úµ¥²âÑéÖ¤£¨test_arduino_core 23 ÏîÈ«¹ı£©£¬
-    echo       Ö¤Ã÷¹Ç¼Ü²»ÊÇ¿Õ¿Ç£»Ö»ÊÇÈ± Arduino ¹¤¾ßÁ´ÎŞ·¨²ú³ö bin¡£
+    echo è¯´æ˜ï¼šä¸šåŠ¡é€»è¾‘å·²ç”¨ä¸»æœºå•æµ‹éªŒè¯ï¼ˆtest_arduino_core 23 é¡¹å…¨è¿‡ï¼‰ï¼Œ
+    echo       è¯æ˜éª¨æ¶ä¸æ˜¯ç©ºå£³ï¼›åªæ˜¯ç¼º Arduino å·¥å…·é“¾æ— æ³•äº§å‡º binã€‚
     exit /b 1
 )
 
-echo [OK] arduino-cli ÒÑ°²×°
+echo [OK] arduino-cli å·²å®‰è£…
 arduino-cli version
 echo.
 
 arduino-cli core list 2>nul | findstr /i "esp32" >nul
 if errorlevel 1 (
-    echo [È±ÉÙºËĞÄ] esp32 core Î´°²×°£¬Ö´ĞĞ£º
+    echo [ç¼ºå°‘æ ¸å¿ƒ] esp32 core æœªå®‰è£…ï¼Œæ‰§è¡Œï¼š
     echo   arduino-cli config init
     echo   arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
     echo   arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
     exit /b 1
 )
-echo [OK] esp32 core ÒÑ°²×°
+echo [OK] esp32 core å·²å®‰è£…
 echo.
 
 if not exist "%OUT%" mkdir "%OUT%"
 
-echo ÕıÔÚ±àÒë sketch ...
+echo æ­£åœ¨ç¼–è¯‘ sketch ...
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --build-path "%OUT%" --build-property "build.extra_flags=-I%SHARED_INC%" "%SKETCH%"
 
 if errorlevel 1 (
-    echo [Ê§°Ü] arduino-cli ±àÒë±¨´í£¬¼ûÉÏ·½
+    echo [å¤±è´¥] arduino-cli ç¼–è¯‘æŠ¥é”™ï¼Œè§ä¸Šæ–¹
     exit /b 1
 )
 echo.
-echo [³É¹¦] Arduino ±àÒëÍê³É
-if exist "%OUT%\thermal_guard_arduino.ino.bin" for %%F in ("%OUT%\thermal_guard_arduino.ino.bin") do echo        bin: %%~nxF  %%~zF ×Ö½Ú
-if exist "%OUT%\thermal_guard_arduino.ino.elf" for %%F in ("%OUT%\thermal_guard_arduino.ino.elf") do echo        elf: %%~nxF  %%~zF ×Ö½Ú
+echo [æˆåŠŸ] Arduino ç¼–è¯‘å®Œæˆ
+if exist "%OUT%\thermal_guard_arduino.ino.bin" for %%F in ("%OUT%\thermal_guard_arduino.ino.bin") do echo        bin: %%~nxF  %%~zF å­—èŠ‚
+if exist "%OUT%\thermal_guard_arduino.ino.elf" for %%F in ("%OUT%\thermal_guard_arduino.ino.elf") do echo        elf: %%~nxF  %%~zF å­—èŠ‚
 exit /b 0

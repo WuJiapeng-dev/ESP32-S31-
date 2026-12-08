@@ -1,22 +1,22 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 REM ============================================================
-REM  build_esp32.bat - ±àÒë ESP32-S31 Õû»ú¹Ì¼ş£¨ESP-IDF£©
+REM  build_esp32.bat - ç¼–è¯‘ ESP32-S31 æ•´æœºå›ºä»¶ï¼ˆESP-IDFï¼‰
 REM
-REM  ¹¤³Ì£º01-host-esp32s31\main\main.cpp£¨Õû»ú×°Åä£©
-REM  ¹¹½¨£º09-build\build_module.ps1 -Target app-full
-REM        £¨×Ô¶¯Í¬²½µ½ ASCII Ôİ´æÄ¿Â¼ÔÙ±àÒë£¬Òò ESP-IDF ²»Ö§³ÖÖĞÎÄÂ·¾¶£©
-REM  ²úÎï£ºD:\esp\projects\thermal_guard\09-build\app-full\build\
+REM  å·¥ç¨‹ï¼š01-host-esp32s31\main\main.cppï¼ˆæ•´æœºè£…é…ï¼‰
+REM  æ„å»ºï¼š09-build\build_module.ps1 -Target app-full
+REM        ï¼ˆè‡ªåŠ¨åŒæ­¥åˆ° ASCII æš‚å­˜ç›®å½•å†ç¼–è¯‘ï¼Œå›  ESP-IDF ä¸æ”¯æŒä¸­æ–‡è·¯å¾„ï¼‰
+REM  äº§ç‰©ï¼šD:\esp\projects\thermal_guard\09-build\app-full\build\
 REM ============================================================
 cd /d "%~dp0.."
 
 echo ============================================
-echo   ±àÒë ESP32-S31 Õû»ú¹Ì¼ş
+echo   ç¼–è¯‘ ESP32-S31 æ•´æœºå›ºä»¶
 echo ============================================
 echo.
 
 if not exist "09-build\build_module.ps1" (
-    echo [´íÎó] ÕÒ²»µ½ 09-build\build_module.ps1
+    echo [é”™è¯¯] æ‰¾ä¸åˆ° 09-build\build_module.ps1
     exit /b 1
 )
 
@@ -27,11 +27,11 @@ set ELF=D:\esp\projects\thermal_guard\09-build\app-full\build\thermal_guard_s31_
 
 echo.
 if exist "%BIN%" (
-    echo [³É¹¦] ²úÎï:
-    for %%F in ("%BIN%") do echo        %%~nxF  %%~zF ×Ö½Ú
-    if exist "%ELF%" for %%F in ("%ELF%") do echo        %%~nxF  %%~zF ×Ö½Ú
+    echo [æˆåŠŸ] äº§ç‰©:
+    for %%F in ("%BIN%") do echo        %%~nxF  %%~zF å­—èŠ‚
+    if exist "%ELF%" for %%F in ("%ELF%") do echo        %%~nxF  %%~zF å­—èŠ‚
     exit /b 0
 ) else (
-    echo [Ê§°Ü] Î´Éú³É bin£¬Çë¼ì²éÉÏ·½ÈÕÖ¾
+    echo [å¤±è´¥] æœªç”Ÿæˆ binï¼Œè¯·æ£€æŸ¥ä¸Šæ–¹æ—¥å¿—
     exit /b 1
 )

@@ -19,6 +19,7 @@ echo   [0] 退出
 echo.
 echo ============================================
 set /p choice=请输入序号:
+if not defined choice goto :EOF
 
 if "%choice%"=="1" (
     start "" "09-build\smoke-02\main"

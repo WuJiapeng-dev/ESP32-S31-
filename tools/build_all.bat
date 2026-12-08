@@ -1,14 +1,16 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 REM ============================================================
-REM  build_all.bat - ÒÀ´Î±àÒëÈýÌ×¹¤³Ì£¬²úÎïÂä release\
+REM  build_all.bat - ä¾æ¬¡ç¼–è¯‘ä¸‰å¥—å·¥ç¨‹ï¼Œäº§ç‰©è½ release\
 REM
 REM  1. ESP32-S31 (ESP-IDF)     -^> release\esp32\
 REM  2. STM32F103 (Keil/MAG160) -^> release\stm32\
 REM  3. Arduino skeleton        -^> release\arduino\
 REM
-REM  ½á¹ûÐ´Èë release\BUILD.md£¨¹¤¾ßÁ´°æ±¾/Ê±¼ä/²úÎï´óÐ¡/½á¹û£©
-REM  ÌáÊ¾´Ê16 6.5£º±¾ÂÖÖ»±àÒë²»ÉÕÂ¼
+REM  ç»“æžœå†™å…¥ release\BUILD.mdï¼ˆå·¥å…·é“¾ç‰ˆæœ¬/æ—¶é—´/äº§ç‰©å¤§å°/ç»“æžœï¼‰
+REM  æç¤ºè¯16 6.5ï¼šæœ¬è½®åªç¼–è¯‘ä¸çƒ§å½•
 REM ============================================================
 cd /d "%~dp0.."
 
@@ -29,8 +31,8 @@ set STM_RESULT=FAIL
 set ARD_RESULT=NOT_BUILT
 
 echo ============================================
-echo   Ò»¼ü±àÒëÈýÌ×¹¤³Ì
-echo   ²úÎïÄ¿Â¼: %REL%
+echo   ä¸€é”®ç¼–è¯‘ä¸‰å¥—å·¥ç¨‹
+echo   äº§ç‰©ç›®å½•: %REL%
 echo ============================================
 echo.
 
@@ -69,7 +71,7 @@ if errorlevel 1 (
 )
 echo.
 
-echo ÊÕ¼¯²úÎïµ½ release\ ...
+echo æ”¶é›†äº§ç‰©åˆ° release\ ...
 if exist "%ESP_BUILD%\thermal_guard_s31_full.bin" copy /y "%ESP_BUILD%\thermal_guard_s31_full.bin" "%REL%\esp32\" >nul 2>&1
 if exist "%ESP_BUILD%\thermal_guard_s31_full.elf" copy /y "%ESP_BUILD%\thermal_guard_s31_full.elf" "%REL%\esp32\" >nul 2>&1
 if exist "%ESP_BUILD%\thermal_guard_s31_full.map" copy /y "%ESP_BUILD%\thermal_guard_s31_full.map" "%REL%\esp32\" >nul 2>&1
@@ -77,23 +79,23 @@ if exist "%STM_OBJ%\Project.hex" copy /y "%STM_OBJ%\Project.hex" "%REL%\stm32\" 
 if exist "%STM_OBJ%\Project.axf" copy /y "%STM_OBJ%\Project.axf" "%REL%\stm32\" >nul 2>&1
 if exist "%ARD_BUILD%\*.bin" copy /y "%ARD_BUILD%\*.bin" "%REL%\arduino\" >nul 2>&1
 
-echo Ð´ BUILD.md ...
+echo å†™ BUILD.md ...
 python "%ROOT%\tools\gen_build_md.py" "%REL%" "%ESP_RESULT%" "%STM_RESULT%" "%ARD_RESULT%"
 
 echo.
 echo ============================================
-echo   ±àÒë»ã×Ü
+echo   ç¼–è¯‘æ±‡æ€»
 echo ============================================
 echo   ESP32-S31 : %ESP_RESULT%
 echo   STM32F103 : %STM_RESULT%
 echo   Arduino   : %ARD_RESULT%
 echo.
-echo   ²úÎïÄ¿Â¼ : %REL%
-echo   ±àÒë¼ÇÂ¼ : %REL%\BUILD.md
+echo   äº§ç‰©ç›®å½• : %REL%
+echo   ç¼–è¯‘è®°å½• : %REL%\BUILD.md
 echo ============================================
 if %ERRORS% GTR 0 (
-    echo [×¢Òâ] ÓÐ %ERRORS% Ì×±àÒëÊ§°Ü£¬¼ûÉÏ·½ÈÕÖ¾
+    echo [æ³¨æ„] æœ‰ %ERRORS% å¥—ç¼–è¯‘å¤±è´¥ï¼Œè§ä¸Šæ–¹æ—¥å¿—
     exit /b 1
 )
-echo [³É¹¦] ÈýÌ×È«²¿±àÒëÍê³É
+echo [æˆåŠŸ] ä¸‰å¥—å…¨éƒ¨ç¼–è¯‘å®Œæˆ
 exit /b 0

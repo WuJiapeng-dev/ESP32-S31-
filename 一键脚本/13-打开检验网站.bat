@@ -1,17 +1,19 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 cd /d "%~dp0.."
 echo ============================================
-echo   ´ò¿ª¼ìÑéÍøÕ¾£¨ÈÈÏñ + ¿É¼û¹âÍ¬ÆÁ£©
+echo   æ‰“å¼€æ£€éªŒç½‘ç«™ï¼ˆçƒ­åƒ + å¯è§å…‰åŒå±ï¼‰
 echo ============================================
 echo.
-echo ÌáÊ¾£º±ØÐë×ß http://localhost£¬²»ÄÜË«»÷ index.html
-echo       WebSerial Ö»ÔÚ°²È«ÉÏÏÂÎÄ¿ÉÓÃ
+echo æç¤ºï¼šå¿…é¡»èµ° http://localhostï¼Œä¸èƒ½åŒå‡» index.html
+echo       WebSerial åªåœ¨å®‰å…¨ä¸Šä¸‹æ–‡å¯ç”¨
 echo.
-echo ÕýÔÚÆô¶¯±¾µØ http ·þÎñ£¨¶Ë¿Ú 8000£©...
-start "¼ìÑéÍøÕ¾·þÎñ" cmd /c python -m http.server 8000 --directory 03-web-verify
+echo æ­£åœ¨å¯åŠ¨æœ¬åœ° http æœåŠ¡ï¼ˆç«¯å£ 8000ï¼‰...
+start "æ£€éªŒç½‘ç«™æœåŠ¡" cmd /c python -m http.server 8000 --directory 03-web-verify
 timeout /t 2 /nobreak >nul
-echo ÕýÔÚ´ò¿ªä¯ÀÀÆ÷...
+echo æ­£åœ¨æ‰“å¼€æµè§ˆå™¨...
 start "" http://localhost:8000/index.html
 echo.
-echo ·þÎñÒÑÆô¶¯¡£¹Ø±Õ±¾´°¿Ú²»»áÍ£Ö¹·þÎñ£¬ÐèÊÖ¶¯¹ØµôÄÇ¸öÃüÁîÐÐ´°¿Ú¡£
+echo æœåŠ¡å·²å¯åŠ¨ã€‚å…³é—­æœ¬çª—å£ä¸ä¼šåœæ­¢æœåŠ¡ï¼Œéœ€æ‰‹åŠ¨å…³æŽ‰é‚£ä¸ªå‘½ä»¤è¡Œçª—å£ã€‚

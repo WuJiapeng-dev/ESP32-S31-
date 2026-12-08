@@ -1,12 +1,12 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 REM ============================================================
-REM  build_stm32.bat - ÓÃ Keil ÃüÁîĞĞ±àÒë MAG160 (STM32F103)
+REM  build_stm32.bat - ç”¨ Keil å‘½ä»¤è¡Œç¼–è¯‘ MAG160 (STM32F103)
 REM
-REM  ¹¤³Ì£ºC:\Users\yyn\Desktop\MAG160\Project.uvprojx
-REM  ²úÎï£ºC:\Users\yyn\Desktop\MAG160\Objects\Project.hex / .axf
+REM  å·¥ç¨‹ï¼šC:\Users\yyn\Desktop\MAG160\Project.uvprojx
+REM  äº§ç‰©ï¼šC:\Users\yyn\Desktop\MAG160\Objects\Project.hex / .axf
 REM
-REM  ËµÃ÷£ºMAG160 ÊÇÌáÊ¾´Ê16 2.5 Ö¸¶¨µÄ STM32 Ê©¹¤µØ
+REM  è¯´æ˜ï¼šMAG160 æ˜¯æç¤ºè¯16 2.5 æŒ‡å®šçš„ STM32 æ–½å·¥åœ°
 REM ============================================================
 cd /d "%~dp0.."
 
@@ -17,35 +17,35 @@ set HEX=C:\Users\yyn\Desktop\MAG160\Objects\Project.hex
 set AXF=C:\Users\yyn\Desktop\MAG160\Objects\Project.axf
 
 echo ============================================
-echo   ±àÒë STM32F103 (MAG160)
+echo   ç¼–è¯‘ STM32F103 (MAG160)
 echo ============================================
 echo.
 
 if not exist "%UV4%" (
-    echo [ERROR] ÕÒ²»µ½ Keil: %UV4%
+    echo [ERROR] æ‰¾ä¸åˆ° Keil: %UV4%
     exit /b 1
 )
 if not exist "%PROJ%" (
-    echo [ERROR] ÕÒ²»µ½¹¤³Ì: %PROJ%
+    echo [ERROR] æ‰¾ä¸åˆ°å·¥ç¨‹: %PROJ%
     exit /b 1
 )
 
-echo ÕıÔÚ±àÒë ...
+echo æ­£åœ¨ç¼–è¯‘ ...
 "%UV4%" -r "%PROJ%" -j0 -o "%LOG%"
 
 echo.
 echo ============================================
-echo   ±àÒëÈÕÖ¾£¨Ä©Î² 15 ĞĞ£©
+echo   ç¼–è¯‘æ—¥å¿—ï¼ˆæœ«å°¾ 15 è¡Œï¼‰
 echo ============================================
 powershell -NoProfile -Command "Get-Content '%LOG%' -ErrorAction SilentlyContinue | Select-Object -Last 15"
 
 echo.
 if exist "%HEX%" (
-    echo [³É¹¦] ²úÎï:
-    for %%F in ("%HEX%") do echo        %%~nxF  %%~zF ×Ö½Ú  %%~tF
-    if exist "%AXF%" for %%F in ("%AXF%") do echo        %%~nxF  %%~zF ×Ö½Ú
+    echo [æˆåŠŸ] äº§ç‰©:
+    for %%F in ("%HEX%") do echo        %%~nxF  %%~zF å­—èŠ‚  %%~tF
+    if exist "%AXF%" for %%F in ("%AXF%") do echo        %%~nxF  %%~zF å­—èŠ‚
     exit /b 0
 ) else (
-    echo [Ê§°Ü] Î´Éú³É Project.hex
+    echo [å¤±è´¥] æœªç”Ÿæˆ Project.hex
     exit /b 1
 )

@@ -1,4 +1,4 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 cd /d "%~dp0.."
-call "打开主程序文件夹.bat" %*
+call "鎵撳紑涓荤▼搴忔枃浠跺す.bat" %*

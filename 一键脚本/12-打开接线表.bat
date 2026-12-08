@@ -1,5 +1,5 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 cd /d "%~dp0.."
-echo 正在打开: WIRING.md
+echo 姝ｅ湪鎵撳紑: WIRING.md
 start "" "WIRING.md"

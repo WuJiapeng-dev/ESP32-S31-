@@ -1,29 +1,29 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 cd /d "%~dp0.."
 echo ============================================
-echo   ÉÕÂ¼ Arduino °æ±¾
+echo   çƒ§å½• Arduino ç‰ˆæœ¬
 echo ============================================
 echo.
 if not exist "06-arduino-skeleton\build\thermal_guard_arduino.ino.bin" (
-    echo [´íÎó] ÕÒ²»µ½ Arduino ²úÎï: 06-arduino-skeleton\build\thermal_guard_arduino.ino.bin
-    echo        ÇëÏÈÔËĞĞ 03-ÉÕÂ¼Arduino°æ±¾.bat µÄÇ°ÖÃ²½Öè: 06-ÉÕÂ¼Arduino°æ±¾.bat ĞèÒªÏÈ±àÒë
-    echo        ÏÈÖ´ĞĞ: 02-±àÒëESP32Ö÷³ÌĞò.bat ÅÔ±ßµÄ tools\build_arduino.bat
+    echo [é”™è¯¯] æ‰¾ä¸åˆ° Arduino äº§ç‰©: 06-arduino-skeleton\build\thermal_guard_arduino.ino.bin
+    echo        è¯·å…ˆè¿è¡Œ 03-çƒ§å½•Arduinoç‰ˆæœ¬.bat çš„å‰ç½®æ­¥éª¤: 06-çƒ§å½•Arduinoç‰ˆæœ¬.bat éœ€è¦å…ˆç¼–è¯‘
+    echo        å…ˆæ‰§è¡Œ: 02-ç¼–è¯‘ESP32ä¸»ç¨‹åº.bat æ—è¾¹çš„ tools\build_arduino.bat
     exit /b 1
 )
 where arduino-cli >nul 2>&1
 if errorlevel 1 (
-    echo [È±ÉÙ¹¤¾ßÁ´] arduino-cli Î´°²×°
-    echo   °²×°: winget install ArduinoSA.CLI
-    echo   È»ºó: arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    echo [ç¼ºå°‘å·¥å…·é“¾] arduino-cli æœªå®‰è£…
+    echo   å®‰è£…: winget install ArduinoSA.CLI
+    echo   ç„¶å: arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
     exit /b 1
 )
 set PORT=%~1
 if "%PORT%"=="" set PORT=COM3
-echo ÕıÔÚÉÕÂ¼µ½ %PORT% ...
+echo æ­£åœ¨çƒ§å½•åˆ° %PORT% ...
 arduino-cli upload -p %PORT% --fqbn esp32:esp32:esp32s3 --input-dir "06-arduino-skeleton\build" "06-arduino-skeleton\thermal_guard_arduino"
 if errorlevel 1 (
-    echo [Ê§°Ü] ÉÕÂ¼Ê§°Ü
+    echo [å¤±è´¥] çƒ§å½•å¤±è´¥
     exit /b 1
 )
-echo [³É¹¦] ÉÕÂ¼Íê³É
+echo [æˆåŠŸ] çƒ§å½•å®Œæˆ

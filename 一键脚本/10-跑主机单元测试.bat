@@ -1,4 +1,4 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 cd /d "%~dp0.."
-call "ÅÜÖ÷»úµ¥²â.bat" %*
+call "è·‘ä¸»æœºå•æµ‹.bat" %*

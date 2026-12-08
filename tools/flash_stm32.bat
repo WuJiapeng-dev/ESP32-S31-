@@ -1,12 +1,12 @@
 @echo off
-chcp 936 >nul
+chcp 65001 >nul
 REM ============================================================
-REM  flash_stm32.bat - �� ST-Link ��¼ STM32F103��MAG160 ���
+REM  flash_stm32.bat - 用 ST-Link 烧录 STM32F103（MAG160 产物）
 REM
-REM  �÷���flash_stm32.bat              ������¼
-REM        flash_stm32.bat --dry-run    ֻ��ӡ�����д��
+REM  用法：flash_stm32.bat              正常烧录
+REM        flash_stm32.bat --dry-run    只打印命令，不写板
 REM
-REM  ��ʾ��16 6.5������ֻ���벻��¼����Ĭ����� --dry-run ʹ��
+REM  提示词16 6.5：本轮只编译不烧录，故默认配合 --dry-run 使用
 REM ============================================================
 cd /d "%~dp0.."
 
@@ -15,17 +15,17 @@ set STLINK_CLI2=C:\Program Files (x86)\STMicroelectronics\STM32 ST-LINK Utility\
 set HEX=C:\Users\yyn\Desktop\MAG160\Objects\Project.hex
 
 echo ============================================
-echo   ��¼ STM32F103 (ST-Link / SWD)
+echo   烧录 STM32F103 (ST-Link / SWD)
 echo ============================================
 echo.
 
 if not exist "%HEX%" (
-    echo [����] �Ҳ�������: %HEX%
-    echo        �������� 03-����STM32��ʾ��.bat
+    echo [错误] 找不到产物: %HEX%
+    echo        请先运行 03-编译STM32显示板.bat
     exit /b 1
 )
-echo ����: %HEX%
-for %%F in ("%HEX%") do echo       ��С %%~zF �ֽ�  ʱ�� %%~tF
+echo 产物: %HEX%
+for %%F in ("%HEX%") do echo       大小 %%~zF 字节  时间 %%~tF
 echo.
 
 if exist "%STLINK_CLI%" (
@@ -35,9 +35,9 @@ if exist "%STLINK_CLI%" (
 ) else (
     where STM32_Programmer_CLI.exe >nul 2>&1
     if errorlevel 1 (
-        echo [����] δ�ҵ� ST-Link �����й���
-        echo        ��Ҫ������һ��
-        echo          - Keil �Դ� ST-LINK_CLI.exe
+        echo [错误] 未找到 ST-Link 命令行工具
+        echo        需要以下任一：
+        echo          - Keil 自带 ST-LINK_CLI.exe
         echo          - STM32 ST-LINK Utility
         echo          - STM32CubeProgrammer
         exit /b 1
@@ -45,21 +45,21 @@ if exist "%STLINK_CLI%" (
     set CLI=STM32_Programmer_CLI.exe
 )
 
-echo ʹ�ù���: %CLI%
+echo 使用工具: %CLI%
 echo.
 
 if /i "%~1"=="--dry-run" (
-    echo [dry-run] ���ֲ���¼����ʾ��16 6.5��
-    echo [dry-run] ʵ�ʻ�ִ��:
+    echo [dry-run] 本轮不烧录（提示词16 6.5）
+    echo [dry-run] 实际会执行:
     echo            %CLI% -c port=SWD -w "%HEX%" -v -rst
     exit /b 0
 )
 
-echo ��ʼ��¼ ...
+echo 开始烧录 ...
 %CLI% -c port=SWD -w "%HEX%" -v -rst
 if errorlevel 1 (
-    echo [ʧ��] ��¼ʧ�ܣ���� ST-Link �����빩��
+    echo [失败] 烧录失败，检查 ST-Link 连接与供电
     exit /b 1
 )
-echo [�ɹ�] ��¼���
+echo [成功] 烧录完成
 exit /b 0
