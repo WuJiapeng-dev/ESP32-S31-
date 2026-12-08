@@ -1,0 +1,33 @@
+﻿I (2975) AUDIO: [MIC] 1s bytes=1024 rms0=2955 rms1=2076 peak0=32768 peak1=2666 err=0 (16bit full-scale 32767)
+I (3245) AUDIO: [TONE] 1000 Hz for 300 ms done (248 ms elapsed, i2s_bytes=19200)
+I (3245) APP: task WDT reconfigured (10 s, panic on timeout)
+I (3315) APP: [THERMAL] state=IDLE frames=18 t_max=96.6C @(2,117) dropped=2 malformed=0 fps=16.0 stream=ON raw[min=0 max=56920 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+E (3365) APP: CUT: t=96.5 @(2,117) ref=-
+I (4005) AUDIO: [MIC] 1s bytes=70656 rms0=3999 rms1=4006 peak0=32768 peak1=32768 err=0 (16bit full-scale 32767)
+I (4315) APP: [THERMAL] state=CUTOFF frames=33 t_max=96.6C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=56932 p50=30719 p90=39423 p995=44543] outlier=96 disc=0 reconn=1
+I (5025) AUDIO: [MIC] 1s bytes=136192 rms0=107 rms1=101 peak0=418 peak1=362 err=0 (16bit full-scale 32767)
+I (5315) APP: [THERMAL] state=CUTOFF frames=48 t_max=96.6C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=56924 p50=30719 p90=39423 p995=44799] outlier=96 disc=0 reconn=1
+I (6055) AUDIO: [MIC] 1s bytes=201728 rms0=94 rms1=91 peak0=374 peak1=400 err=0 (16bit full-scale 32767)
+I (6315) APP: [THERMAL] state=CUTOFF frames=63 t_max=96.8C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=56952 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (7075) AUDIO: [MIC] 1s bytes=267264 rms0=98 rms1=93 peak0=338 peak1=316 err=0 (16bit full-scale 32767)
+I (7315) APP: [THERMAL] state=CUTOFF frames=79 t_max=96.7C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=56964 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (8095) AUDIO: [MIC] 1s bytes=332800 rms0=92 rms1=89 peak0=336 peak1=353 err=0 (16bit full-scale 32767)
+I (8365) APP: [THERMAL] state=CUTOFF frames=94 t_max=96.8C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=56968 p50=30719 p90=39423 p995=44799] outlier=96 disc=0 reconn=1
+I (9125) AUDIO: [MIC] 1s bytes=398336 rms0=102 rms1=99 peak0=423 peak1=414 err=0 (16bit full-scale 32767)
+I (9355) APP: [THERMAL] state=CUTOFF frames=109 t_max=96.8C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57008 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (10145) AUDIO: [MIC] 1s bytes=463872 rms0=96 rms1=88 peak0=369 peak1=358 err=0 (16bit full-scale 32767)
+I (10355) APP: [THERMAL] state=CUTOFF frames=124 t_max=96.9C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=56988 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (11175) AUDIO: [MIC] 1s bytes=529408 rms0=128 rms1=125 peak0=589 peak1=570 err=0 (16bit full-scale 32767)
+I (11355) APP: [THERMAL] state=CUTOFF frames=140 t_max=97.0C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57012 p50=30719 p90=39423 p995=44799] outlier=98 disc=0 reconn=1
+I (12195) AUDIO: [MIC] 1s bytes=594944 rms0=154 rms1=151 peak0=557 peak1=599 err=0 (16bit full-scale 32767)
+I (12405) APP: [THERMAL] state=CUTOFF frames=155 t_max=97.0C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57052 p50=30719 p90=39423 p995=44799] outlier=96 disc=0 reconn=1
+I (13215) AUDIO: [MIC] 1s bytes=660480 rms0=114 rms1=110 peak0=476 peak1=442 err=0 (16bit full-scale 32767)
+I (13385) APP: [THERMAL] state=CUTOFF frames=170 t_max=97.1C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57048 p50=30719 p90=39423 p995=44799] outlier=98 disc=0 reconn=1
+I (14245) AUDIO: [MIC] 1s bytes=726016 rms0=110 rms1=106 peak0=477 peak1=438 err=0 (16bit full-scale 32767)
+I (14385) APP: [THERMAL] state=CUTOFF frames=185 t_max=97.2C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57092 p50=30719 p90=39423 p995=44799] outlier=99 disc=0 reconn=1
+I (15265) AUDIO: [MIC] 1s bytes=791552 rms0=104 rms1=101 peak0=387 peak1=331 err=0 (16bit full-scale 32767)
+I (15385) APP: [THERMAL] state=CUTOFF frames=200 t_max=97.1C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57100 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (16295) AUDIO: [MIC] 1s bytes=857088 rms0=96 rms1=93 peak0=562 peak1=586 err=0 (16bit full-scale 32767)
+I (16385) APP: [THERMAL] state=CUTOFF frames=216 t_max=97.2C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57124 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (17315) AUDIO: [MIC] 1s bytes=922624 rms0=88 rms1=85 peak0=319 peak1=305 err=0 (16bit full-scale 32767)
+I (17395) APP: [THERMAL] state=CUTOFF frames=231 t_max=97.2C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57120 p50=30719 p90=39423 p995=44799] outlier=94 disc=0 reconn=1

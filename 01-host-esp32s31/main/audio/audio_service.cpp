@@ -501,7 +501,7 @@ static esp_err_t InitEs8389(void)
     } else {
         (void)esp_codec_dev_set_out_vol(s_play_dev, 60);   /* 0–100，留余量防削顶 */
         ESP_LOGI(kTag, "DAC opened: LOUTP/LOUTN -> U4 -> SPKL, "
-                       "ROUTP/ROUTN -> U5 -> SPKR (BTL, 喇叭任一端不可接地)");
+                       "ROUTP/ROUTN -> U5 -> SPKR (BTL: never ground either speaker terminal)");
     }
 
     s_codec_ready = true;

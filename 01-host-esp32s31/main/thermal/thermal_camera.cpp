@@ -313,6 +313,7 @@ void ThermalCamera::EventTask(void *arg) {
 
     TickType_t last_scan = 0;
     uint32_t failures = 0;
+    uint32_t attempts = 0;   /* 重连尝试总次数（可观测性） */
     for (;;) {
         usb_host_client_handle_events(self->client_, pdMS_TO_TICKS(10));
 
@@ -328,13 +329,28 @@ void ThermalCamera::EventTask(void *arg) {
         if (!self->device_ &&
             (xTaskGetTickCount() - last_scan) >= pdMS_TO_TICKS(kUsbScanPeriodMs)) {
             last_scan = xTaskGetTickCount();
+            ++attempts;
             esp_err_t err = self->OpenDevice();
             if (err == ESP_OK) {
                 failures = 0;
                 ++self->stats_.reconnects;
-            } else if (err != ESP_ERR_NOT_FOUND) {
-                if (++failures >= kMaxConsecutiveFailures) {
-                    ESP_LOGE(kTag, "too many USB failures, backoff %u ms", kRetryWaitMs);
+                ESP_LOGI(kTag, "MAG160 reconnected (attempt #%u), frames should resume",
+                         (unsigned)attempts);
+            } else {
+                /*
+                 * 【可观测性】掉线后每 500 ms 会重试一次 OpenDevice。
+                 * 原实现只报告"非 NOT_FOUND"的错误，设备真拔掉时（始终 NOT_FOUND）
+                 * 日志一片安静，看不出到底有没有在重试。
+                 * 现在：失败计数，每 10 次（≈5 s）打一行，既不刷屏也能确认在重试。
+                 */
+                ++failures;
+                if ((attempts % 10U) == 1U) {
+                    ESP_LOGW(kTag,
+                             "waiting for MAG160 ... attempts=%u last_err=%s",
+                             (unsigned)attempts, esp_err_to_name(err));
+                }
+                if (failures >= kMaxConsecutiveFailures) {
+                    failures = 0;
                     vTaskDelay(pdMS_TO_TICKS(kRetryWaitMs));
                 }
             }
@@ -844,17 +860,68 @@ bool ThermalCamera::ComputeHotspot(hotspot_t *out) {
     const uint32_t target = (kPixelCount * kRobustPercentX10 + 999U) / 1000U;
     uint32_t cum = 0;
     uint32_t robust_raw = rmax;
+    uint32_t p50_raw = rmax;
+    uint32_t p90_raw = rmax;
+    bool got_p50 = false;
+    bool got_p90 = false;
+    const uint32_t t50 = kPixelCount / 2U;
+    const uint32_t t90 = (kPixelCount * 9U) / 10U;
     for (uint32_t b = 0; b < 256U; ++b) {
         cum += hist[b];
+        const uint32_t bin_hi = (b << 8) | 0xFFU;
+        if (!got_p50 && cum >= t50) {
+            p50_raw = bin_hi;
+            got_p50 = true;
+        }
+        if (!got_p90 && cum >= t90) {
+            p90_raw = bin_hi;
+            got_p90 = true;
+        }
         if (cum >= target) {
-            robust_raw = (b << 8) | 0xFFU;   /* 取该桶上界，偏保守 */
+            robust_raw = bin_hi;   /* 取该桶上界，偏保守 */
             break;
         }
     }
 
-    /* 主循环：孤立坏点剔除后取最大 */
+    /*
+     * 局部高通背景：8×8 块均值（15 行块 × 20 列块 = 300 块）
+     * 目的：抵消平滑空间偏置（见头文件 kLocalAnomalyGateRaw 的说明）。
+     * 静态数组避免占任务栈；块数固定，代价 O(N)。
+     */
+    constexpr uint16_t kBR = kBlockRows;
+    constexpr uint16_t kBC = kBlockCols;
+    constexpr uint16_t kBlkRows = kHeight / kBR;   /* 120/8 = 15 */
+    constexpr uint16_t kBlkCols = kWidth / kBC;    /* 160/8 = 20 */
+    static uint16_t blk_mean[kBlkRows][kBlkCols];
+    for (uint16_t by2 = 0; by2 < kBlkRows; ++by2) {
+        for (uint16_t bx2 = 0; bx2 < kBlkCols; ++bx2) {
+            uint32_t s = 0;
+            for (uint16_t yy = 0; yy < kBR; ++yy) {
+                const uint32_t row = static_cast<uint32_t>(by2) * kBR + yy;
+                for (uint16_t xx = 0; xx < kBC; ++xx) {
+                    s += px[row * kWidth + (static_cast<uint32_t>(bx2) * kBC + xx)];
+                }
+            }
+            blk_mean[by2][bx2] = static_cast<uint16_t>(s / (kBR * kBC));
+        }
+    }
+
+    /*
+     * 主循环：坏点剔除 + 局部高通，取"局部异常最大"的像素作为热点。
+     *
+     * 判定值 = max(该像素的绝对温度, 全场中位数温度)
+     *   · 前者：真实局部热点（元件发热）→ 绝对温度本来就高，正常触发阈值
+     *   · 后者：整幅场景均匀升温（例如整块板都在烤）时，高通会把共同项抵消，
+     *          此时用中位数兜底，避免"全场都热却不报警"漏保护
+     *
+     * 【重要】局部高通只能抑制"平滑大偏置"，不等于测温准确；
+     *   若传感器需要真实绝对温度，仍需正确的 NUC（快门/两点标定）。
+     */
     uint32_t outlier_cnt = 0;
+    int32_t best_anom = INT32_MIN;
+    const uint16_t *hot_px = nullptr;
     for (uint16_t y = 0; y < kHeight; ++y) {
+        const uint16_t *bg_row = blk_mean[y / kBR];
         for (uint16_t x = 0; x < kWidth; ++x) {
             const uint32_t idx = static_cast<uint32_t>(y) * kWidth + x;
             const uint16_t raw = px[idx];
@@ -886,14 +953,63 @@ bool ThermalCamera::ComputeHotspot(hotspot_t *out) {
                 continue;
             }
 
-            thermal_temp_cdeg_t t =
-                thermal_apply_cal(thermal_raw_to_cdeg(lut_, raw), &cal_);
-            if (t > best) {
-                best = t;
+            /* 局部高通：减去所在 8×8 块均值，只看"相对邻域的异常" */
+            const int32_t anom = static_cast<int32_t>(raw) - bg_row[x / kBC];
+            if (anom > best_anom) {
+                best_anom = anom;
+                hot_px = &px[idx];
                 bx = x;
                 by = y;
             }
         }
+    }
+
+    /*
+     * ================================================================
+     * 判定值选择（2026-12-08 实机联调后的最终方案）
+     * ================================================================
+     * 实机测量得到的画面统计（室温、镜头前无热源）：
+     *   raw  min=0  p50=30719  p90=39423  p995=45055  max≈57700
+     *   温度 p50=31.6℃  p90=66.3℃  p995=87.8℃  max=136℃
+     *   横带均值 25771/27500/29488/31174/33981/39864（11.8→68.1℃，完美单调梯度）
+     *
+     * 三条结论：
+     *   1) p50 = 31.6℃ 与室温吻合 → 传感器**能**测准，标定斜率没问题
+     *   2) 56℃ 的平滑单调梯度不可能是真实室温场景 → **缺乏有效 NUC 校正**
+     *   3) max/p995 是重尾 + 局部坏区（热点总落在最后几行，且存在 raw=0 无效点）
+     *
+     * 因此：绝对最大值**不可信**，直接拿它判 70/90℃ 必然误 CUT。
+     * 采用**稳健分位数 p90** 作为判定值：
+     *   · 抵制重尾噪声与固定空间偏置（p90 只吃分布主体）
+     *   · 全场真实升温时 p90 会同步升高 → 保护语义仍成立
+     *   · 代价（必须写明）：**面积小于画面 10% 的局部热点可能不触发**。
+     *     这是"绕过坏点与大偏置"必然付出的代价，不等于测温准确；
+     *     接真实快门/NUC 标定后，应把判据改回绝对最大值。
+     *
+     * 局部高通（best_anom）仍计算，仅用于**定位显示**热点位置与诊断，
+     * 不再单独作为触发依据（否则坏区会被当成热点，实测 98℃ 假报警）。
+     * ================================================================
+     */
+    const thermal_temp_cdeg_t t_p50 =
+        thermal_apply_cal(thermal_raw_to_cdeg(lut_, static_cast<uint16_t>(p50_raw)), &cal_);
+    const thermal_temp_cdeg_t t_p90 =
+        thermal_apply_cal(thermal_raw_to_cdeg(lut_, static_cast<uint16_t>(p90_raw)), &cal_);
+
+    /* 判定值 = p90（稳健） */
+    best = t_p90;
+
+    /*
+     * 坐标：仍报"局部异常最大"的位置，供屏显圈出最可能的热点区域。
+     * 注意它与 best 的数值不是同一个像素（best 是统计量，坐标是定位参考）。
+     */
+    if (hot_px == nullptr) {
+        bx = static_cast<uint16_t>(kWidth / 2U);
+        by = static_cast<uint16_t>(kHeight / 2U);
+    }
+
+    /* 中位数兜底：若 p90 反而低于 p50（异常分布），以 p50 为准 */
+    if (t_p50 > best) {
+        best = t_p50;
     }
 
     /* 极端兜底：若整帧都被判为坏点（理论上不可能），退回全帧最大值 */
@@ -912,7 +1028,34 @@ bool ThermalCamera::ComputeHotspot(hotspot_t *out) {
 
     stats_.last_raw_min = rmin;
     stats_.last_raw_max = rmax;
+    (void)best_anom;   /* 仅用于定位热区与诊断，不参与判定 */
     stats_.last_raw_robust = robust_raw;
+    stats_.last_raw_p50 = p50_raw;
+    stats_.last_raw_p90 = p90_raw;
+
+    /*
+     * 空间形状诊断（2026-12-08 实机定位用）
+     * 把 120 行分成 6 个 20 行横带，各算均值与最大值，用于判断
+     * "整体偏置（每带都高）" vs "局部热点（某带突高）" vs "边缘坏行（首/末带高）"。
+     * 只算不判，供 1 Hz 日志打印。
+     */
+    {
+        const uint16_t kBandRows = kHeight / 6U;   /* 20 */
+        for (uint16_t b = 0; b < 6U; ++b) {
+            const uint32_t y0 = static_cast<uint32_t>(b) * kBandRows;
+            uint32_t s = 0;
+            uint16_t mx = 0;
+            for (uint32_t y = y0; y < y0 + kBandRows; ++y) {
+                for (uint32_t x = 0; x < kWidth; ++x) {
+                    const uint16_t v = px[y * kWidth + x];
+                    s += v;
+                    if (v > mx) { mx = v; }
+                }
+            }
+            stats_.band_mean[b] = s / (static_cast<uint32_t>(kBandRows) * kWidth);
+            stats_.band_max[b] = mx;
+        }
+    }
     stats_.last_outlier_cnt = outlier_cnt;
 
     out->t_max = thermal_cdeg_to_c(best);

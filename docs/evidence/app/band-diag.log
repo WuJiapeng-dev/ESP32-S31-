@@ -1,0 +1,23 @@
+﻿I (3235) APP: task WDT reconfigured (10 s, panic on timeout)
+I (3305) APP: [THERMAL] state=IDLE frames=18 t_max=97.4C @(2,117) dropped=2 malformed=0 fps=16.0 stream=ON raw[min=0 max=57272 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (3305) APP: [BANDS] mean=25771/27500/29488/31174/33981/39864 max=37176/38468/37520/45456/42032/57272
+I (4305) APP: [THERMAL] state=CUTOFF frames=33 t_max=97.6C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57256 p50=30719 p90=39423 p995=44799] outlier=99 disc=0 reconn=1
+I (4315) APP: [BANDS] mean=25719/27458/29457/31153/33973/39868 max=37128/38428/37488/45448/42024/57256
+I (5295) APP: [THERMAL] state=CUTOFF frames=48 t_max=97.6C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57260 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (5305) APP: [BANDS] mean=25699/27440/29443/31146/33970/39871 max=37104/38396/37476/45424/42008/57260
+I (6295) APP: [THERMAL] state=CUTOFF frames=63 t_max=97.6C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57256 p50=30719 p90=39423 p995=44799] outlier=99 disc=0 reconn=1
+I (6305) APP: [BANDS] mean=25684/27425/29433/31141/33973/39876 max=37096/38364/37460/45460/42020/57256
+I (7295) APP: [THERMAL] state=CUTOFF frames=78 t_max=97.8C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57300 p50=30719 p90=39423 p995=44799] outlier=100 disc=0 reconn=1
+I (7305) APP: [BANDS] mean=25683/27424/29427/31135/33968/39875 max=37084/38368/37468/45452/42016/57300
+I (8295) APP: [THERMAL] state=CUTOFF frames=93 t_max=97.6C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57296 p50=30719 p90=39423 p995=44799] outlier=98 disc=0 reconn=1
+I (8305) APP: [BANDS] mean=25683/27419/29425/31139/33972/39881 max=37080/38368/37472/45448/42052/57296
+I (9295) APP: [THERMAL] state=CUTOFF frames=108 t_max=97.8C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57324 p50=30719 p90=39423 p995=45055] outlier=98 disc=0 reconn=1
+I (9305) APP: [BANDS] mean=25684/27418/29428/31139/33976/39889 max=37124/38368/37464/45460/42028/57324
+I (10295) APP: [THERMAL] state=CUTOFF frames=124 t_max=97.9C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57348 p50=30719 p90=39423 p995=45055] outlier=97 disc=0 reconn=1
+I (10305) APP: [BANDS] mean=25685/27418/29426/31139/33975/39894 max=37076/38376/37464/45468/42060/57348
+I (11345) APP: [THERMAL] state=CUTOFF frames=139 t_max=97.9C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57360 p50=30719 p90=39423 p995=44799] outlier=97 disc=0 reconn=1
+I (11355) APP: [BANDS] mean=25686/27417/29424/31135/33970/39890 max=37092/38380/37464/45500/42036/57360
+I (12335) APP: [THERMAL] state=CUTOFF frames=154 t_max=97.9C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57364 p50=30719 p90=39423 p995=45055] outlier=96 disc=0 reconn=1
+I (12345) APP: [BANDS] mean=25695/27418/29424/31139/33977/39898 max=37108/38352/37492/45476/42108/57364
+I (13335) APP: [THERMAL] state=CUTOFF frames=169 t_max=97.9C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57356 p50=30719 p90=39423 p995=45055] outlier=96 disc=0 reconn=1
+I (13345) APP: [BANDS] mean=25689/27411/29420/31139/33971/39899 max=37080/38384/37476/45508/42064/57356

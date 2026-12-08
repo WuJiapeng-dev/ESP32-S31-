@@ -75,26 +75,36 @@ esp_err_t sccb_init(void)
     if (s_inited) {
         return ESP_OK;
     }
-    /* 与音频共用 I2C0；音频先建则复用句柄，否则这里建 */
-    i2c_master_bus_handle_t bus = nullptr;
-    if (i2c_master_get_bus_handle(I2C_NUM_0, &bus) == ESP_OK && bus != nullptr) {
-        s_bus = bus;
-        ESP_LOGI(kTag, "SCCB: reuse existing I2C0 bus (SCL=IO%d SDA=IO%d)",
-                 SCCB_SCL, SCCB_SDA);
+    /*
+     * 与音频共用 I2C0。
+     *
+     * 初始化顺序：app_main 里摄像头先于音频，所以**常见路径是这里创建总线**。
+     * 先直接创建，失败（ESP_ERR_INVALID_STATE 表示已被别处创建）再尝试复用句柄。
+     * 反过来写（先 get_bus_handle 再创建）会让 IDF 在总线尚未创建时
+     * 打印一条 `E i2c.master: this port has not been initialized` 的噪音日志。
+     */
+    i2c_master_bus_config_t cfg = {};
+    cfg.i2c_port = I2C_NUM_0;
+    cfg.sda_io_num = (gpio_num_t)SCCB_SDA;
+    cfg.scl_io_num = (gpio_num_t)SCCB_SCL;
+    cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+    cfg.glitch_ignore_cnt = 7;
+    cfg.flags.enable_internal_pullup = true;
+
+    esp_err_t err = i2c_new_master_bus(&cfg, &s_bus);
+    if (err == ESP_OK) {
+        ESP_LOGI(kTag, "SCCB: created I2C0 bus (SCL=IO%d SDA=IO%d)", SCCB_SCL, SCCB_SDA);
     } else {
-        i2c_master_bus_config_t cfg = {};
-        cfg.i2c_port = I2C_NUM_0;
-        cfg.sda_io_num = (gpio_num_t)SCCB_SDA;
-        cfg.scl_io_num = (gpio_num_t)SCCB_SCL;
-        cfg.clk_source = I2C_CLK_SRC_DEFAULT;
-        cfg.glitch_ignore_cnt = 7;
-        cfg.flags.enable_internal_pullup = true;
-        esp_err_t err = i2c_new_master_bus(&cfg, &s_bus);
-        if (err != ESP_OK) {
-            ESP_LOGE(kTag, "i2c_new_master_bus failed: %s", esp_err_to_name(err));
+        /* 已被音频先创建 → 复用同一总线（地址不同不冲突） */
+        i2c_master_bus_handle_t bus = nullptr;
+        if (i2c_master_get_bus_handle(I2C_NUM_0, &bus) == ESP_OK && bus != nullptr) {
+            s_bus = bus;
+            ESP_LOGI(kTag, "SCCB: reuse existing I2C0 bus (SCL=IO%d SDA=IO%d)",
+                     SCCB_SCL, SCCB_SDA);
+        } else {
+            ESP_LOGE(kTag, "i2c bus init failed: %s", esp_err_to_name(err));
             return err;
         }
-        ESP_LOGI(kTag, "SCCB: created I2C0 bus (SCL=IO%d SDA=IO%d)", SCCB_SCL, SCCB_SDA);
     }
     s_inited = true;
     return ESP_OK;

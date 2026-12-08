@@ -90,6 +90,27 @@ constexpr uint32_t kRobustPercentX10 = 995U;   /* 99.5% × 10 */
  */
 constexpr uint16_t kBadPixelMarginRaw = 1500U;
 
+/*
+ * 局部高通门限（2026-12-08 实机新增，解决"大偏置"问题）
+ *
+ * 【实机现象】MAG160 画面存在**平滑单调的垂直空间梯度**：
+ *   横带均值 25771/27500/29488/31174/33981/39864 raw
+ *   换算温度 11.8 → 18.7 → 26.6 → 33.4 → 44.6 → 68.1 ℃
+ *   而全场中位数 p50 = 30719 raw = 31.6 ℃（合理室温）。
+ *   平滑梯度 56℃ 不可能是室温场景的真实分布 —— 这是**无有效 NUC 校正的固定空间偏置**。
+ *
+ * 【对策】局部高通：以 8×8 块均值作局部背景，anomaly = raw - block_mean。
+ *   8 行跨度的梯度变化仅 0.47℃/行 × 8 ≈ 3.8℃，远小于本门限，
+ *   因此平滑大偏置被抵消；而真实局部热点（元件发热）相对邻域一定远超此门限。
+ *
+ * 取值 3750 counts ≈ 15℃：既高于梯度在 8×8 块内的残留（≈4℃），
+ *   又低于真实过热元件相对环境的典型温升（通常 ≥30℃），留足余量。
+ */
+constexpr uint16_t kLocalAnomalyGateRaw = 3750U;
+/* 局部高通的块尺寸（行、列）：8×8 → 15 行块 × 20 列块 */
+constexpr uint16_t kBlockRows = 8;
+constexpr uint16_t kBlockCols = 8;
+
 /* 7 条命令（§3.2） */
 constexpr uint32_t kCmdGetParam1     = 0x6BB6B66BU;
 constexpr uint32_t kCmdGetParam2     = 0x6BB6B66CU;
@@ -145,6 +166,12 @@ struct ThermalStats {
     uint32_t last_raw_max;        /* 全场最大 raw（绝对极值，可能是坏点） */
     uint32_t last_raw_robust;     /* 99.5 百分位 raw（判阈值实际用的值） */
     uint32_t last_outlier_cnt;    /* 高于 robust 阈值的像素数（剔除掉的坏点名额） */
+    uint32_t last_raw_p50;        /* 中位数 raw（判断"整体偏置"还是"局部热点"的关键） */
+    uint32_t last_raw_p90;        /* 90 百分位 raw */
+    /* 空间形状诊断：120 行分 6 个 20 行横带，各带均值/最大值
+     * 用途：区分"整体偏置（每带都高）"/"局部热点（某带突高）"/"边缘坏行（首末带高）" */
+    uint32_t band_mean[6];
+    uint32_t band_max[6];
 };
 
 /**

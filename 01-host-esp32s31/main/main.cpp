@@ -167,8 +167,12 @@ uint32_t g_cmd_dropped = 0;
 }  // namespace
 
 static void CmdTask(void *) {
-    /* P1-8：本任务注册看门狗，循环内喂狗 */
-    (void)esp_task_wdt_add(nullptr);
+    /* P1-8：本任务注册看门狗，循环内喂狗。
+     * 先查 esp_task_wdt_status 再 add：若该任务已被订阅（sdkconfig 的默认订阅等），
+     * 直接 add 会让 IDF 打印 `E task_wdt: add_entry(196): task is already subscribed`。 */
+    if (esp_task_wdt_status(nullptr) != ESP_OK) {
+        (void)esp_task_wdt_add(nullptr);
+    }
     for (;;) {
         PendingCmd pc;
         if (xQueueReceive(g_cmd_q, &pc, pdMS_TO_TICKS(500)) == pdTRUE) {
@@ -405,8 +409,10 @@ static void AppTask(void *) {
     uint32_t last_status_tx = 0;
     link_state_t prev_state = g_ctx.state;
 
-    /* P1-8：本任务注册看门狗，循环内喂狗 */
-    (void)esp_task_wdt_add(nullptr);
+    /* P1-8：本任务注册看门狗，循环内喂狗（先查状态再 add，避免 already subscribed 报错） */
+    if (esp_task_wdt_status(nullptr) != ESP_OK) {
+        (void)esp_task_wdt_add(nullptr);
+    }
 
     for (;;) {
         const uint32_t now = NowMs();
@@ -457,15 +463,40 @@ static void AppTask(void *) {
                 }
             }
 
-            /* 断流保护：帧龄 > kFrameStaleMs 即判链路故障，与有无像素无关（§6） */
+            /* 断流保护：帧龄 > kFrameStaleMs 即判链路故障，与有无像素无关（§6）
+             *
+             * 断流上报**做边沿+限速**（2026-12-08 实机修复）
+             *
+             * 【原问题】这里每 66 ms 就 app_on_link_fault + ESP_LOGE 一次，
+             *   MAG160 一旦掉线就疯狂刷屏（实测 4 分钟内 2130 行），
+             *   把真正有用的日志全冲掉了，还白白消耗 CPU。
+             *
+             * 【现在】只在"故障开始"和"持续期间每 5 s"各报一次：
+             *   首次立即报（保证 2 s 内响应），之后每 5 s 报一次进度（含帧龄），
+             *   恢复后清标志，下次再掉线重新立即报。
+             * 状态机动作仍由 app_on_link_fault 驱动（首次触发即转 CUTOFF）。
+             */
+            static bool s_link_fault_active = false;
+            static uint32_t s_link_fault_last_ms = 0;
             if (frame_age > thermal::kFrameStaleMs) {
-                evt_link_fault_t f;
-                memset(&f, 0, sizeof(f));
-                f.reason = LINK_FAULT_NO_FRAMES;
-                f.ts_ms = now;
-                app_on_link_fault(&g_ctx, &f, now);
-                ESP_LOGE(kTag, "thermal link fault (>%u ms no frame, age=%u) -> CUTOFF path",
-                         (unsigned)thermal::kFrameStaleMs, (unsigned)frame_age);
+                const bool first_fault = !s_link_fault_active;
+                if (first_fault || (now - s_link_fault_last_ms) >= 5000U) {
+                    s_link_fault_active = true;
+                    s_link_fault_last_ms = now;
+                    evt_link_fault_t f;
+                    memset(&f, 0, sizeof(f));
+                    f.reason = LINK_FAULT_NO_FRAMES;
+                    f.ts_ms = now;
+                    app_on_link_fault(&g_ctx, &f, now);
+                    ESP_LOGE(kTag,
+                             "thermal link fault (%s, >%u ms no frame, age=%u) -> CUTOFF path",
+                             first_fault ? "BEGIN" : "ongoing",
+                             (unsigned)thermal::kFrameStaleMs, (unsigned)frame_age);
+                }
+            } else if (s_link_fault_active) {
+                /* 帧恢复：清故障标志并打一行恢复日志（便于判断重连是否生效） */
+                s_link_fault_active = false;
+                ESP_LOGI(kTag, "thermal link restored (frames resumed)");
             }
         }
 
@@ -531,7 +562,7 @@ static void AppTask(void *) {
                 ESP_LOGI(kTag,
                          "[THERMAL] state=%s frames=%u t_max=%.1fC @(%u,%u) "
                          "dropped=%u malformed=%u fps=%.1f stream=%s "
-                         "raw[min=%u max=%u p995=%u] outlier=%u disc=%u reconn=%u",
+                         "raw[min=%u max=%u p50=%u p90=%u p995=%u] outlier=%u disc=%u reconn=%u",
                          app_state_name(g_ctx.state),
                          (unsigned)ts.frames_received,
                          has_hs ? hs.t_max : 0.0f,
@@ -543,10 +574,26 @@ static void AppTask(void *) {
                          cam.IsStreaming() ? "ON" : "OFF",
                          (unsigned)ts.last_raw_min,
                          (unsigned)ts.last_raw_max,
+                         (unsigned)ts.last_raw_p50,
+                         (unsigned)ts.last_raw_p90,
                          (unsigned)ts.last_raw_robust,
                          (unsigned)ts.last_outlier_cnt,
                          (unsigned)ts.usb_disconnects,
                          (unsigned)ts.reconnects);
+
+                /* 空间形状诊断：6 个横带的均值（每 10 s 一次，用于判断"大偏置"的空间形态） */
+                static uint32_t s_bands_ms = 0;
+                if ((now - s_bands_ms) >= 10000U) {
+                    s_bands_ms = now;
+                    ESP_LOGI(kTag,
+                             "[BANDS] mean=%u/%u/%u/%u/%u/%u max=%u/%u/%u/%u/%u/%u",
+                             (unsigned)ts.band_mean[0], (unsigned)ts.band_mean[1],
+                             (unsigned)ts.band_mean[2], (unsigned)ts.band_mean[3],
+                             (unsigned)ts.band_mean[4], (unsigned)ts.band_mean[5],
+                             (unsigned)ts.band_max[0], (unsigned)ts.band_max[1],
+                             (unsigned)ts.band_max[2], (unsigned)ts.band_max[3],
+                             (unsigned)ts.band_max[4], (unsigned)ts.band_max[5]);
+                }
 
                 /*
                  * 【2026-12-08 精简说明】
@@ -569,7 +616,7 @@ static void AppTask(void *) {
 /* ===================================================================== */
 extern "C" void app_main(void) {
     ESP_LOGI(kTag, "================================================");
-    ESP_LOGI(kTag, " Thermal Guard · ESP32-S31 FULL FIRMWARE (integrated)");
+    ESP_LOGI(kTag, " Thermal Guard - ESP32-S31 FULL FIRMWARE (integrated)");
     ESP_LOGI(kTag, "================================================");
 
     /* 1) PSRAM 伪彩缓冲 9600 B */
@@ -699,17 +746,29 @@ extern "C" void app_main(void) {
      * 注意：只注册**本文件创建的任务**。thermal/link/audio 内部任务
      * （USB event、uart rx/tx 等）没有改，避免影响已验证的逻辑。
      */
+    /*
+     * TWDT 配置（P1-8）
+     *
+     * 【实机发现】sdkconfig 里 CONFIG_ESP_TASK_WDT_INIT=y，IDF 启动时**已经**
+     *   初始化过 TWDT（5 s、不 panic、订阅两个 idle 任务）。
+     *   所以这里不能再调 esp_task_wdt_init()，否则打印
+     *     E task_wdt: esp_task_wdt_init(517): TWDT already initialized
+     *   正确做法是用 esp_task_wdt_reconfigure() 改配置。
+     *
+     * 调整为：10 s（远大于任何正常循环周期）、trigger_panic=true（超时复位而不是静默停住）、
+     * idle_core_mask=0（不再订阅 idle 任务：本项目 idle 优先级低且不关键，
+     * 订阅它反而在日志刷屏时误触发）。
+     */
     esp_task_wdt_config_t wdt_cfg = {};
-    wdt_cfg.timeout_ms = 10000;      /* 10 s：远大于任何正常循环周期 */
-    wdt_cfg.idle_core_mask = 0;      /* 不订阅 idle 任务（它们本来就故意低优先） */
-    wdt_cfg.trigger_panic = true;    /* 超时 → panic 复位，而不是静默停住 */
-    esp_err_t wdt_err = esp_task_wdt_init(&wdt_cfg);
+    wdt_cfg.timeout_ms = 10000;
+    wdt_cfg.idle_core_mask = 0;
+    wdt_cfg.trigger_panic = true;
+    esp_err_t wdt_err = esp_task_wdt_reconfigure(&wdt_cfg);
     if (wdt_err == ESP_OK) {
-        ESP_LOGI(kTag, "task WDT armed (10 s, panic on timeout)");
-    } else if (wdt_err == ESP_ERR_INVALID_STATE) {
-        ESP_LOGI(kTag, "task WDT already initialized, reuse");
+        ESP_LOGI(kTag, "task WDT reconfigured (10 s, panic on timeout)");
     } else {
-        ESP_LOGW(kTag, "task WDT init failed: %s", esp_err_to_name(wdt_err));
+        ESP_LOGW(kTag, "task WDT reconfigure failed: %s (keep sdkconfig default)",
+                 esp_err_to_name(wdt_err));
     }
 
     /* 11) 启动任务：audio 4 > cmd 4 > app 3（thermal/link 任务由各模块内部创建） */
@@ -718,7 +777,8 @@ extern "C" void app_main(void) {
     if (g_cmd_q != nullptr) {
         TaskHandle_t cmd_task = nullptr;
         if (xTaskCreate(CmdTask, "cmd", 4096, nullptr, 4, &cmd_task) == pdPASS) {
-            (void)esp_task_wdt_add(cmd_task);
+            /* CmdTask 自己会在入口注册 WDT；这里不再重复 add（否则 already subscribed） */
+            (void)cmd_task;
         } else {
             ESP_LOGE(kTag, "cmd task create failed");
         }

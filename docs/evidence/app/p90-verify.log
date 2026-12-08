@@ -1,0 +1,22 @@
+﻿I (915) APP: state machine -> IDLE
+W (995) CAMSVC: camera init failed (ESP_ERR_NOT_FOUND) -> recognition degraded, protection chain unaffected
+W (1005) APP: camera unavailable (ESP_ERR_NOT_FOUND) -> recognition degraded, thermal protection chain UNAFFECTED
+I (3245) APP: task WDT reconfigured (10 s, panic on timeout)
+I (3305) APP: [THERMAL] state=IDLE frames=18 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=16.0 stream=ON raw[min=0 max=57780 p50=30719 p90=39679 p995=45055] outlier=100 disc=0 reconn=1
+I (3325) APP: all tasks started -- protection chain ACTIVE
+I (4315) APP: [THERMAL] state=IDLE frames=33 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57776 p50=30463 p90=39679 p995=45055] outlier=99 disc=0 reconn=1
+I (5315) APP: [THERMAL] state=IDLE frames=48 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57792 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (6315) APP: [THERMAL] state=IDLE frames=63 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57824 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (7315) APP: [THERMAL] state=IDLE frames=79 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57828 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (8365) APP: [THERMAL] state=IDLE frames=94 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57832 p50=30463 p90=39679 p995=45311] outlier=99 disc=0 reconn=1
+I (9355) APP: [THERMAL] state=IDLE frames=109 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57840 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (10355) APP: [THERMAL] state=IDLE frames=124 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57848 p50=30463 p90=39679 p995=45311] outlier=99 disc=0 reconn=1
+I (11355) APP: [THERMAL] state=IDLE frames=140 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57864 p50=30463 p90=39679 p995=45311] outlier=97 disc=0 reconn=1
+I (12405) APP: [THERMAL] state=IDLE frames=155 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57840 p50=30463 p90=39679 p995=45311] outlier=99 disc=0 reconn=1
+I (13395) APP: [THERMAL] state=IDLE frames=170 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57860 p50=30463 p90=39679 p995=45311] outlier=101 disc=0 reconn=1
+I (14395) APP: [THERMAL] state=IDLE frames=185 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57884 p50=30463 p90=39679 p995=45311] outlier=98 disc=0 reconn=1
+I (15395) APP: [THERMAL] state=IDLE frames=201 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57896 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (16395) APP: [THERMAL] state=IDLE frames=216 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57920 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (17395) APP: [THERMAL] state=IDLE frames=231 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57936 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
+I (18395) APP: [THERMAL] state=IDLE frames=246 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.0 stream=ON raw[min=0 max=57960 p50=30463 p90=39679 p995=45311] outlier=98 disc=0 reconn=1
+I (19395) APP: [THERMAL] state=IDLE frames=261 t_max=67.3C @(2,117) dropped=2 malformed=0 fps=15.1 stream=ON raw[min=0 max=57968 p50=30463 p90=39679 p995=45311] outlier=100 disc=0 reconn=1
