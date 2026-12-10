@@ -63,6 +63,12 @@ void ws_server_set_view_handler(bool (*fn)(bool camera));
 /** 注入麦克风自检回调（录 1 秒打印 rms/peak，不联网） */
 void ws_server_set_mic_handler(bool (*fn)(void));
 
+/** 注入云端连通性自检回调（DNS + TCP 443） */
+void ws_server_set_net_handler(bool (*fn)(void));
+
+/** 注入 TLS 握手探测回调 */
+void ws_server_set_tls_handler(bool (*fn)(void));
+
 /** 是否至少有一个网站连着 */
 bool ws_server_has_client(void);
 

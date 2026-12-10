@@ -1299,6 +1299,8 @@ extern "C" void app_main(void) {
         ws_server_set_voice_handler(VoiceTrigger);
         ws_server_set_view_handler(ViewSwitch);
         ws_server_set_mic_handler(cloud_voice_mic_selftest);
+        ws_server_set_net_handler(cloud_voice_net_selftest);
+        ws_server_set_tls_handler(cloud_voice_tls_selftest);
 
         const app_config_t *cfg = app_config_get();
 

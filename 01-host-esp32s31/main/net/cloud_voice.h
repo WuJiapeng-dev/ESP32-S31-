@@ -63,6 +63,15 @@ bool cloud_voice_ready(void);
  */
 bool cloud_voice_mic_selftest(void);
 
+/**
+ * @brief 云端连通性自检：DNS 解析 + TCP 443 连接。
+ * 用于定位 ESP_ERR_HTTP_CONNECT（DNS 失败 vs 真连不上）。
+ */
+bool cloud_voice_net_selftest(void);
+
+/** 直接 TLS 握手探测（隔离 esp_http_client 问题） */
+bool cloud_voice_tls_selftest(void);
+
 /* ----------------------------- ASR ----------------------------- */
 
 /** ASR 结果 */

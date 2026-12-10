@@ -82,6 +82,9 @@ constexpr size_t kAudioTaskStack = 6144;
 /* 播报/识别互斥（§11.5） */
 SemaphoreHandle_t g_speech_mutex = nullptr;
 volatile bool g_speaking = false;
+/* 2026-12-10：云端 ASR 录音期间置 true，MicTask 必须让出 I2S RX，
+ * 否则两个任务抢同一个 DMA 通道，两边都读不到数据。 */
+static volatile bool g_mic_recording = false;
 
 QueueHandle_t g_tts_q = nullptr;      /* 待播报文本（char[64]） */
 QueueHandle_t g_cmd_q = nullptr;      /* 待处理的命令词（uint8_t id） */
@@ -274,6 +277,22 @@ void MicTask(void *arg)
     for (;;) {
         if (g_rx == nullptr) {
             vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        /*
+         * 【2026-12-10 修复"语音说了没反应"的真正根因】
+         *
+         * 本任务死循环读 I2S RX；而云端 ASR 的 audio_record_pcm() 也要读
+         * 同一个 I2S RX。两个任务抢一个 DMA 通道的结果：
+         *   · MicTask 时不时能读到（日志 [MIC] 每秒正常）
+         *   · audio_record_pcm() 读不到（实测 [MIC-TEST] 录音失败）
+         * → 上传的 WAV 是空的 → ASR 返回空文本 → 说了没反应
+         *
+         * 修复：ASR 录音期间（g_mic_recording=true）本任务暂停读取，
+         * 把 I2S RX 完全让给录音方；录音结束立刻恢复统计。
+         */
+        if (g_mic_recording) {
+            vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
         size_t got = 0;
@@ -887,12 +906,24 @@ bool audio_record_pcm(int16_t *mono, size_t samples, uint32_t timeout_ms)
     if (!g_inited || g_rx == nullptr || mono == nullptr || samples == 0U) {
         return false;
     }
+    /*
+     * 【2026-12-10 关键修复】抢占 I2S RX
+     *
+     * MicTask 在死循环读同一个 g_rx，两边竞争导致本函数读不到数据
+     * （实机：* [MIC-TEST] 录音失败 / rms=0）。这里先置标志让 MicTask
+     * 停下，再等它走完当前一轮，然后独占读取。
+     */
+    g_mic_recording = true;
+    vTaskDelay(pdMS_TO_TICKS(60));
+
     static int16_t s_rec_buf[512 * 2];   /* 立体声帧，读左声道 */
     size_t got = 0;
     const uint32_t t0 = NowMs();
+    esp_err_t last_err = ESP_OK;
     while (got < samples) {
         if ((NowMs() - t0) > timeout_ms) {
-            ESP_LOGW(kTag, "record timeout: %u/%u samples", (unsigned)got, (unsigned)samples);
+            ESP_LOGW(kTag, "record timeout: %u/%u samples (last_err=%s)",
+                     (unsigned)got, (unsigned)samples, esp_err_to_name(last_err));
             break;
         }
         size_t want = samples - got;
@@ -902,6 +933,7 @@ bool audio_record_pcm(int16_t *mono, size_t samples, uint32_t timeout_ms)
         size_t bytes = 0;
         const esp_err_t err = i2s_channel_read(g_rx, s_rec_buf, want * 2U * sizeof(int16_t),
                                                &bytes, 200);
+        last_err = err;
         if (err != ESP_OK || bytes == 0U) {
             vTaskDelay(pdMS_TO_TICKS(2));
             continue;
@@ -911,5 +943,8 @@ bool audio_record_pcm(int16_t *mono, size_t samples, uint32_t timeout_ms)
             mono[got++] = s_rec_buf[i * 2];   /* 取左声道 */
         }
     }
+
+    /* 交还麦克风给 MicTask */
+    g_mic_recording = false;
     return got >= samples;
 }

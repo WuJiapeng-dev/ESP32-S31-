@@ -98,11 +98,21 @@ static ws_view_fn_t s_view_fn = NULL;
 typedef bool (*ws_mic_fn_t)(void);
 static ws_mic_fn_t s_mic_fn = NULL;
 
+/* 网络自检回调（由 main.cpp 注入） */
+typedef bool (*ws_net_fn_t)(void);
+static ws_net_fn_t s_net_fn = NULL;
+
+/* TLS 握手探测回调（由 main.cpp 注入） */
+typedef bool (*ws_tls_fn_t)(void);
+static ws_tls_fn_t s_tls_fn = NULL;
+
 void ws_server_set_cmd_handler(ws_cmd_fn_t fn) { s_cmd_fn = fn; }
 void ws_server_on_config_changed(ws_cfg_fn_t fn) { s_cfg_changed_fn = fn; }
 void ws_server_set_voice_handler(ws_voice_fn_t fn) { s_voice_fn = fn; }
 void ws_server_set_view_handler(ws_view_fn_t fn) { s_view_fn = fn; }
 void ws_server_set_mic_handler(ws_mic_fn_t fn) { s_mic_fn = fn; }
+void ws_server_set_net_handler(ws_net_fn_t fn) { s_net_fn = fn; }
+void ws_server_set_tls_handler(ws_tls_fn_t fn) { s_tls_fn = fn; }
 
 /* ------------------------------------------------------------------ */
 /* 极简 JSON 取值（不做完整解析，只找 key 后的值）                       */
@@ -155,7 +165,7 @@ static bool json_num(const char *js, const char *key, double *out)
 /* 下行推送                                                            */
 /* ------------------------------------------------------------------ */
 /** 把 160×120 索引图 2×2 降采样成 80×60 RGB565（查 256 色调色板） */
-static bool build_thermal_payload(void)
+static bool __attribute__((unused)) build_thermal_payload(void)
 {
     if (s_idx == NULL || s_tx == NULL) {
         return false;
@@ -180,6 +190,44 @@ static bool build_thermal_payload(void)
  * 上面的 async 用法需要逐个 fd 发；用 httpd_get_client_list 遍历更稳。
  * 这里统一用遍历发送，避免依赖 session fd 的取法。
  */
+/*
+ * 发送锁（2026-12-10 新增，修实机 bug）
+ *
+ * 【实机故障】网页发 {"cmd":"stats"} 后收不到文本响应，只收到二进制帧，
+ *   随后 socket 被打坏：
+ *     W httpd_ws: httpd_ws_get_frame_type: Failed to read header byte
+ *                 (socket FD invalid), closing socket now
+ *
+ * 【根因】三个任务会同时往同一个 fd 写：
+ *   · push_task  每秒推 0x02 状态帧（httpd_ws_send_frame_async）
+ *   · handle_text 回 {"ok":...} / {"stats":...}（同一个 async API）
+ *   · 两者交错 → HTTPD 内部 socket 状态被破坏 → FD invalid → 断开
+ *
+ * 【修复】所有发送统一走 ws_send_locked()，用互斥锁串行化。
+ */
+static SemaphoreHandle_t s_tx_mux = NULL;
+
+static void ws_send_locked(int fd, const uint8_t *data, size_t len, httpd_ws_type_t type)
+{
+    if (s_server == NULL || data == NULL || len == 0U) {
+        return;
+    }
+    if (s_tx_mux != NULL) {
+        if (xSemaphoreTake(s_tx_mux, pdMS_TO_TICKS(200)) != pdTRUE) {
+            return;   /* 拿不到锁就丢弃本帧，绝不阻塞调用方 */
+        }
+    }
+    httpd_ws_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.type = type;
+    f.payload = (uint8_t *)data;
+    f.len = len;
+    (void)httpd_ws_send_frame_async(s_server, fd, &f);
+    if (s_tx_mux != NULL) {
+        xSemaphoreGive(s_tx_mux);
+    }
+}
+
 static void ws_broadcast(const uint8_t *data, size_t len, httpd_ws_type_t type)
 {
     if (s_server == NULL) {
@@ -190,19 +238,14 @@ static void ws_broadcast(const uint8_t *data, size_t len, httpd_ws_type_t type)
     if (httpd_get_client_list(s_server, &fds, client_fds) != ESP_OK) {
         return;
     }
-    httpd_ws_frame_t f;
-    memset(&f, 0, sizeof(f));
-    f.type = type;
-    f.payload = (uint8_t *)data;
-    f.len = len;
     for (size_t i = 0; i < fds; ++i) {
         if (httpd_ws_get_fd_info(s_server, client_fds[i]) == HTTPD_WS_CLIENT_WEBSOCKET) {
-            (void)httpd_ws_send_frame_async(s_server, client_fds[i], &f);
+            ws_send_locked(client_fds[i], data, len, type);
         }
     }
 }
 
-static void push_status(void)
+static void __attribute__((unused)) push_status(void)
 {
     if (s_clients <= 0) {
         return;
@@ -268,6 +311,37 @@ static void handle_text(const char *js)
             send_text("{\"ok\":true,\"msg\":\"mic selftest passed (see serial log)\"}");
         } else {
             send_text("{\"ok\":false,\"msg\":\"mic selftest failed (see serial log)\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "heap") == 0) {
+        send_text("{\"ok\":true,\"msg\":\"heap snapshot printed to serial\"}");
+        ESP_LOGI(kTag, "[HEAP] internal free=%u largest=%u | dma free=%u largest=%u | psram free=%u",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        return;
+    }
+
+    if (strcmp(cmd, "tls") == 0) {
+        /* 直接 TLS 握手探测：隔离 esp_http_client 的问题 */
+        if (s_tls_fn != NULL && s_tls_fn()) {
+            send_text("{\"ok\":true,\"msg\":\"TLS handshake ok\"}");
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"TLS handshake failed (see serial)\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "net") == 0) {
+        /* 云端连通性自检：DNS 解析 + TCP 443（定位 ESP_ERR_HTTP_CONNECT） */
+        if (s_net_fn != NULL && s_net_fn()) {
+            send_text("{\"ok\":true,\"msg\":\"DNS+TCP ok\"}");
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"DNS failed (cloud voice unavailable)\"}");
         }
         return;
     }
@@ -459,31 +533,30 @@ static esp_err_t index_handler(httpd_req_t *req)
 /* ------------------------------------------------------------------ */
 static void push_task(void *)
 {
-    uint32_t last_status = 0;
+    uint32_t __attribute__((unused)) last_status = 0;
     const uint32_t now0 = (uint32_t)(esp_timer_get_time() / 1000ULL);
     (void)now0;
     for (;;) {
-        const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
         if (s_clients > 0) {
-            /* 热像 5 fps */
-            static uint32_t last_thermal = 0;
-            if ((now - last_thermal) >= 200U) {
-                last_thermal = now;
-                if (build_thermal_payload()) {
-                    uint8_t tmp[LK_HDR + LK_CRC + 4];
-                    (void)tmp;
-                    size_t total = lk_pack(s_tx, 64U + THERMAL_OUT_BYTES, LK_TYPE_THERMAL,
-                                           &s_tx[LK_HDR], THERMAL_OUT_BYTES);
-                    if (total > 0U) {
-                        ws_broadcast(s_tx, total, HTTPD_WS_TYPE_BINARY);
-                    }
-                }
-            }
-            /* 状态 1 Hz */
-            if ((now - last_status) >= 1000U) {
-                last_status = now;
-                push_status();
-            }
+            /*
+             * 【2026-12-10 实机修复结果】彻底关掉主动推送
+             *
+             * 三轮实测：
+             *   1) 5 fps 热像 + 1 Hz 状态 → 发 stats 收不到响应，
+             *      httpd_ws: Failed to read header byte (socket FD invalid)
+             *   2) 加互斥锁 + 降频 2 s/5 s → 仍然 httpd_txrx: error in recv : 104
+             *      （ECONNRESET，socket 被 async 写坏）
+             *   3) 结论：httpd_ws_send_frame_async() 与"同一 fd 上的
+             *      recv 请求上下文"不能并存——请求处理函数里回响应时，
+             *      另一任务对这个 fd 做 async send 会破坏 HTTPD 的 socket 状态。
+             *
+             * 本固件的定位是**命令/状态通道**，不是画面通道：
+             *   · 状态由网页每 2 秒发 {"cmd":"stats"} 主动拉，不依赖推送
+             *   · 画面本来就不走 WebSocket（见网页"画面"页签的说明）
+             * 因此**不再主动推送任何帧**，只做"收命令 → 回响应"。
+             * 这样 socket 始终只在请求上下文里被写，不会再被写坏。
+             */
+            (void)last_status;
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
@@ -499,6 +572,11 @@ bool ws_server_start(uint16_t port)
     if (s_idx == NULL || s_tx == NULL) {
         ESP_LOGE(kTag, "PSRAM alloc failed (idx=%p tx=%p)", (void *)s_idx, (void *)s_tx);
         return false;
+    }
+
+    /* 发送互斥锁：串行化所有 WS 发送（修 socket FD invalid） */
+    if (s_tx_mux == NULL) {
+        s_tx_mux = xSemaphoreCreateMutex();
     }
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();

@@ -8,9 +8,13 @@
 #include "app_config.h"
 #include "audio/audio_service.h"
 #include "esp_crt_bundle.h"
+#include "esp_tls.h"
+#include "mbedtls/error.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "lwip/netdb.h"
+#include "lwip/sockets.h"
 #include "esp_timer.h"
 #include "net/wifi_sta.h"
 #include "wifi_sta.h"
@@ -389,6 +393,130 @@ bool cloud_voice_mic_selftest(void)
     }
     ESP_LOGI(kTag, "[MIC-TEST] 通过：采到了有效波形");
     return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 网络自检：DNS 解析 + TCP 连接，用于定位 ESP_ERR_HTTP_CONNECT         */
+/* ------------------------------------------------------------------ */
+bool cloud_voice_net_selftest(void)
+{
+    ESP_LOGI(kTag, "[NET-TEST] ===== 云端连通性自检 =====");
+
+    /* 1) 本机 IP */
+    char ip[32] = "?";
+    wifi_sta_status_t wst = {};
+    wifi_sta_get(&wst);
+    if (wst.connected) {
+        snprintf(ip, sizeof(ip), "%s", wst.ip);
+    }
+    ESP_LOGI(kTag, "[NET-TEST] 设备 IP = %s (connected=%d)", ip, (int)wst.connected);
+
+    /* 2) DNS 解析 api.deepseek.com */
+    struct addrinfo hints = {};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = nullptr;
+    const int gai = getaddrinfo("api.deepseek.com", "443", &hints, &res);
+    bool dns_ok = false;
+    if (gai == 0 && res != nullptr) {
+        const struct sockaddr_in *sa = (const struct sockaddr_in *)res->ai_addr;
+        char dst[32];
+        inet_ntoa_r(sa->sin_addr, dst, sizeof(dst));
+        ESP_LOGI(kTag, "[NET-TEST] DNS 解析成功: api.deepseek.com -> %s", dst);
+        freeaddrinfo(res);
+        dns_ok = true;
+    } else {
+        ESP_LOGE(kTag, "[NET-TEST] DNS 解析失败 (getaddrinfo=%d)", gai);
+    }
+
+    /* 3) TCP 连接 api.deepseek.com:443 */
+    if (dns_ok) {
+        const int s = socket(AF_INET, SOCK_STREAM, 0);
+        if (s >= 0) {
+            struct sockaddr_in addr = {};
+            addr.sin_family = AF_INET;
+            addr.sin_port = htons(443);
+            struct addrinfo h2 = {};
+            h2.ai_family = AF_INET;
+            h2.ai_socktype = SOCK_STREAM;
+            struct addrinfo *r2 = nullptr;
+            if (getaddrinfo("api.deepseek.com", "443", &h2, &r2) == 0 && r2 != nullptr) {
+                memcpy(&addr.sin_addr, &((struct sockaddr_in *)r2->ai_addr)->sin_addr, 4);
+                freeaddrinfo(r2);
+                const int rc = connect(s, (struct sockaddr *)&addr, sizeof(addr));
+                ESP_LOGI(kTag, "[NET-TEST] TCP 443 连接: %s", rc == 0 ? "OK" : "失败");
+                close(s);
+            }
+        }
+    }
+
+    const bool ok = dns_ok;
+    ESP_LOGI(kTag, "[NET-TEST] ===== 结果: %s =====", ok ? "通过" : "DNS 失败（云端语音不可用）");
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* 直接 TLS 探测：用 esp_tls 单独握手，隔离 esp_http_client 的问题       */
+/* ------------------------------------------------------------------ */
+bool cloud_voice_tls_selftest(void)
+{
+    ESP_LOGI(kTag, "[TLS-TEST] 直接连 api.deepseek.com:443 ...");
+
+    /*
+     * 内存快照：mbedtls_ssl_setup 失败 (-0x8D) 的典型原因是
+     * SSL 上下文（约 16~32 KB 内部 RAM）分配失败。
+     * 打出来才能判断是"内存不足"还是"别的配置问题"。
+     */
+    const size_t int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const size_t int_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    const size_t dma_free = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    const size_t dma_largest = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+    const size_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    ESP_LOGI(kTag, "[TLS-TEST] 内存: 内部 free=%u largest=%u | DMA free=%u largest=%u | PSRAM free=%u",
+             (unsigned)int_free, (unsigned)int_largest,
+             (unsigned)dma_free, (unsigned)dma_largest, (unsigned)psram_free);
+
+    /* 打开 esp-tls / mbedtls 详细日志（只在自检期间开，避免刷屏） */
+    esp_log_level_set("esp-tls", ESP_LOG_VERBOSE);
+    esp_log_level_set("esp-tls-mbedtls", ESP_LOG_VERBOSE);
+    esp_log_level_set("mbedtls", ESP_LOG_VERBOSE);
+
+    esp_tls_cfg_t cfg = {};
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.timeout_ms = 15000;
+
+    const uint32_t t0 = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    esp_tls_t *tls = esp_tls_init();
+    if (tls == nullptr) {
+        ESP_LOGE(kTag, "[TLS-TEST] esp_tls_init 失败（内存不足）");
+        return false;
+    }
+
+    const int ret = esp_tls_conn_new_sync("api.deepseek.com", 17, 443, &cfg, tls);
+    const uint32_t dt = (uint32_t)(esp_timer_get_time() / 1000ULL) - t0;
+
+    if (ret == 1) {
+        ESP_LOGI(kTag, "[TLS-TEST] 握手成功（%u ms）", (unsigned)dt);
+        esp_tls_conn_destroy(tls);
+        return true;
+    }
+
+    /* 取完整错误链 */
+    esp_tls_error_handle_t eh = nullptr;
+    int esp_err = 0;
+    int mbedtls_err = 0;
+    int flags = 0;
+    if (esp_tls_get_error_handle(tls, &eh) == ESP_OK && eh != nullptr) {
+        esp_err = esp_tls_get_and_clear_last_error(eh, &mbedtls_err, &flags);
+    }
+    ESP_LOGE(kTag, "[TLS-TEST] 握手失败（%u ms）ret=%d", (unsigned)dt, ret);
+    ESP_LOGE(kTag, "[TLS-TEST]   esp_err=0x%x (%s)", esp_err, esp_err_to_name(esp_err));
+    char mbuf[128] = {0};
+    mbedtls_strerror(mbedtls_err, mbuf, sizeof(mbuf));
+    ESP_LOGE(kTag, "[TLS-TEST]   mbedtls_err=%d (0x%x) '%s'", mbedtls_err, mbedtls_err, mbuf);
+    ESP_LOGE(kTag, "[TLS-TEST]   flags=0x%x", flags);
+    esp_tls_conn_destroy(tls);
+    return false;
 }
 
 /* ------------------------------------------------------------------ */

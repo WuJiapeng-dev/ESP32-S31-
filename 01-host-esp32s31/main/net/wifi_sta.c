@@ -51,6 +51,35 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         snprintf(s_st.ip, sizeof(s_st.ip), IPSTR, IP2STR(&ev->ip_info.ip));
         s_st.connected = true;
         ++s_st.connect_count;
+
+        /*
+         * 【2026-12-10 修复 ESP_ERR_HTTP_CONNECT】
+         *
+         * 实机故障：WiFi 已连上（IP=192.168.1.116，RSSI=-48 dBm 良好），
+         * 但云端 ASR 报 ESP_ERR_HTTP_CONNECT：
+         *   E CLOUD: [ASR] 连接失败：ESP_ERR_HTTP_CONNECT（耗时 58 ms）
+         * 58 ms 就失败 = 根本没发出去，典型是 **DNS 解析失败**
+         * （若 TCP 连不上会等几秒超时）。
+         *
+         * 原因：本模块原来完全依赖路由器 DHCP 下发的 DNS，
+         * 某些路由器下发的 DNS 对 IoT 设备不生效或被拦截。
+         *
+         * 修复：拿到 IP 后显式配置公共 DNS（阿里 + 谷歌），
+         * 不再依赖路由器。这不会影响局域网内访问（IP 直连）。
+         */
+        esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        if (netif != NULL) {
+            esp_netif_dns_info_t dns = {0};
+            /* 主 DNS：阿里公共 DNS 223.5.5.5 */
+            dns.ip.u_addr.ip4.addr = ESP_IP4TOADDR(223, 5, 5, 5);
+            dns.ip.type = ESP_IPADDR_TYPE_V4;
+            (void)esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns);
+            /* 备 DNS：谷歌 8.8.8.8 */
+            dns.ip.u_addr.ip4.addr = ESP_IP4TOADDR(8, 8, 8, 8);
+            (void)esp_netif_set_dns_info(netif, ESP_NETIF_DNS_BACKUP, &dns);
+            ESP_LOGI(kTag, " DNS set: main=223.5.5.5 backup=8.8.8.8 (不依赖路由器 DHCP)");
+        }
+
         ESP_LOGI(kTag, "========================================");
         ESP_LOGI(kTag, " WiFi CONNECTED  IP = %s", s_st.ip);
         ESP_LOGI(kTag, " 网站地址: http://%s/  (WebSocket: ws://%s/ws)", s_st.ip, s_st.ip);
