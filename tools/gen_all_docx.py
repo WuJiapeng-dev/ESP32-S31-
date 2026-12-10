@@ -36,6 +36,8 @@ TARGETS = [
     ("docs/网站使用与配置.md", "网站使用与配置"),
     ("docs/架构变更-SPI显示.md", "架构变更-SPI显示"),
     ("docs/WiFi联网与网站使用.md", "WiFi联网与网站使用"),
+    ("docs/功能清单.md", "功能清单"),
+    ("docs/云端语音与标定快照.md", "云端语音与标定快照"),
     ("docs/提示词/00-索引.md", "00-阅读索引"),
     # 各模块 README
     ("01-host-esp32s31/main/recog/README_01.md", "README_01"),

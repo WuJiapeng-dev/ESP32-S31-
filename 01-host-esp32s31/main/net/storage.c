@@ -13,6 +13,7 @@
 #include "driver/sdmmc_default_configs.h" /* SDMMC_SLOT_CONFIG_DEFAULT */
 #include "sdmmc_cmd.h"
 #include "recog/element_map.h"
+#include "calibrate.h"
 
 static const char *kTag = "STORAGE";
 static const char *kMountPoint = "/sdcard";
@@ -117,6 +118,16 @@ static const map_store_hal_t kMapHal = {
     .nvs_get_blob = map_nvs_get_blob,
 };
 
+/*
+ * 标定工具（模块 09）的 NVS 存取 HAL —— 直接复用上面的 blob 读写。
+ * 此前 calibrate.c 虽已写好但**从未编入固件、也从未注入存储**，
+ * 导致 judge_match_hotspot() 的仿射参数一直是 nullptr（多工位换算实际没启用）。
+ */
+static const calib_store_hal_t kCalibHal = {
+    .nvs_set_blob = map_nvs_set_blob,
+    .nvs_get_blob = map_nvs_get_blob,
+};
+
 /* ===================================================================== */
 /* 挂载                                                                 */
 /* ===================================================================== */
@@ -128,6 +139,7 @@ bool storage_init(void)
      * 这样 element_map 至少能走 NVS 小缓存回退（§11.4）。
      */
     element_map_set_store_hal(&kMapHal);
+    calib_set_store_hal(&kCalibHal);
 
     esp_vfs_fat_sdmmc_mount_config_t mcfg = {
         .format_if_mount_failed = false,   /* 不自动格式化用户卡，避免误删数据 */

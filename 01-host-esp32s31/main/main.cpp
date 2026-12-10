@@ -102,6 +102,8 @@
 #include "net/wifi_sta.h"
 #include "net/ws_server.h"
 #include "net/storage.h"
+#include "net/cloud_voice.h"
+#include "calibrate.h"   /* 模块 09：4 点仿射最小二乘 + NVS 存取 */
 #include "thermal_optics.h"
 #include "uart_link.h"
 
@@ -116,6 +118,7 @@ constexpr const char *kTag = "APP";
 app_ctx_t         g_ctx;
 app_evt_queue_t   g_q;
 judge_state_t     g_judge;
+judge_affine_t    g_affine;   /* 多工位坐标换算（NVS map/affine_<station> 载入） */
 element_map_t     g_map;
 power_state_t     g_power;
 power_config_t    g_pcfg;
@@ -350,6 +353,59 @@ namespace {
 /* 前向声明：WsConfigChanged 里会调，定义在后面 */
 static void ApplyNvsThresholds(void);
 
+
+/* ===================================================================== */
+/* 云端语音指令：网站/串口触发"听一句 → 识别 → 注入命令词"               */
+/*                                                                        */
+/* 为什么不常开自动监听：                                                    */
+/*   板载麦与喇叭共用 ES8389，播报时要切 DAC 态（ADC 停止），               */
+/*   常开监听会与 TTS 抢麦。本工程改为**按需触发**：                        */
+/*   网站发 {"cmd":"voice"} 或串口触发 → 录 3 s → 云端 ASR → 命中命令词     */
+/*   → 走与按键/串口注入完全相同的 audio_sim_inject() 路径。                 */
+/*                                                                        */
+/* 铁律：语音失败只影响交互，不影响判温/保护链。                            */
+/* ===================================================================== */
+static volatile bool s_voice_busy = false;
+
+static void VoiceCmdTask(void *)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (s_voice_busy) {
+            continue;
+        }
+        s_voice_busy = true;
+
+        uint8_t cmd_id = 0;
+        char text[256] = {0};
+        if (cloud_voice_listen_command(3, &cmd_id, text, sizeof(text))) {
+            ESP_LOGI(kTag, "[VOICE] ASR=\"%s\" -> cmd #%u", text, (unsigned)cmd_id);
+            (void)audio_sim_inject(cmd_id);
+        } else {
+            ESP_LOGW(kTag, "[VOICE] 未识别到命令词（ASR=\"%s\"）", text);
+        }
+        s_voice_busy = false;
+    }
+}
+
+static TaskHandle_t s_voice_task = nullptr;
+
+/** 触发一次语音指令识别（非阻塞，立即返回） */
+static bool VoiceTrigger(void)
+{
+    if (!cloud_voice_ready()) {
+        ESP_LOGW(kTag, "[VOICE] 云端语音未就绪（需 API Key + WiFi）");
+        return false;
+    }
+    if (s_voice_task == nullptr) {
+        if (xTaskCreate(VoiceCmdTask, "voice_cmd", 8192, nullptr, 3, &s_voice_task) != pdPASS) {
+            s_voice_task = nullptr;
+            return false;
+        }
+    }
+    xTaskNotifyGive(s_voice_task);
+    return true;
+}
 static bool WsCmdHandler(uint8_t cmd, int16_t arg)
 {
     ESP_LOGI(kTag, "ws cmd: cmd=%u arg=%d", (unsigned)cmd, (int)arg);
@@ -369,6 +425,31 @@ static void WsConfigChanged(void)
     const app_config_t *cfg = app_config_get();
     ESP_LOGW(kTag, "config changed via web: warn=%.1fC cut=%.1fC (applied to judge)",
              (double)cfg->warn_c_x10 / 10.0, (double)cfg->cut_c_x10 / 10.0);
+}
+
+/* ===================================================================== */
+/* 标定：从 NVS 载入仿射矩阵（2026-12-08 修复"仿射传 nullptr"）           */
+/*                                                                        */
+/* 此前 judge_match_hotspot() 第二个参数恒为 nullptr，意味着 §11.3 的     */
+/* 多工位坐标换算（VGA→热像）从未生效，热像坐标被当 VGA 坐标直接用。       */
+/* 现在：storage 已给 calibrate.c 注入 NVS HAL，这里启动时按工位 load，    */
+/* 成功后 g_affine.valid=1，判温匹配即走真实仿射。                        */
+/* 未标定（NVS 无该项）时保持 valid=0，行为与改造前一致，不破坏现有语义。  */
+/* ===================================================================== */
+static void LoadAffineFromNvs(void)
+{
+    memset(&g_affine, 0, sizeof(g_affine));
+    calib_affine_t h;
+    memset(&h, 0, sizeof(h));
+    if (calib_load(g_ctx.station, &h)) {
+        memcpy(g_affine.m, h.m, sizeof(g_affine.m));
+        g_affine.valid = calib_is_degenerate(&h) ? 0U : 1U;
+        ESP_LOGI(kTag, "affine loaded for station %u (valid=%u)",
+                 (unsigned)g_ctx.station, (unsigned)g_affine.valid);
+    } else {
+        ESP_LOGW(kTag, "no affine in NVS for station %u -> 坐标按原样使用（未标定）",
+                 (unsigned)g_ctx.station);
+    }
 }
 /* ===================================================================== */
 /* 阈值：NVS → 判温器（2026-12-08 新增，修掉"存了但没用"的缺口）        */
@@ -441,7 +522,38 @@ bool HalSpeak(const char *text) {
         return false;
     }
     ESP_LOGI(kTag, "TTS: %s", text);
-    return audio_speak(text);
+
+    /*
+     * 2026-12-08：优先走**云端真 TTS**（DeepSeek /v1/tools/tts，返回 24k PCM
+     * 裸流，边收边播）；未配 API Key / WiFi 未连 / HTTP 失败时
+     * 自动回落到原来的"占位音节"播报，绝不因为云端不可用而漏播。
+     *
+     * 注意：cloud_tts_speak() 是阻塞的（要等音频流），因此只能在
+     * TtsTask 或专门的播报任务里调用 —— 当前 HalSpeak 由 CmdTask/AppTask
+     * 触发时只是入队 audio_speak，所以这里把云端播报也放进独立任务，
+     * 避免阻塞判温与保护链（铁律）。
+     */
+    if (cloud_voice_ready()) {
+        static char s_pending[160];
+        static TaskHandle_t s_task = nullptr;
+        snprintf(s_pending, sizeof(s_pending), "%s", text);
+        if (s_task == nullptr) {
+            if (xTaskCreate(
+                    [](void *) {
+                        for (;;) {
+                            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                            (void)cloud_tts_speak(s_pending, nullptr);
+                        }
+                    },
+                    "tts_cloud", 8192, nullptr, 3, &s_task) != pdPASS) {
+                s_task = nullptr;
+                return audio_speak(text);      /* 建任务失败 → 回落 */
+            }
+        }
+        xTaskNotifyGive(s_task);
+        return true;
+    }
+    return audio_speak(text);                  /* 无云端 → 占位音节 */
 }
 
 /** 屏幕文字：屏在 F103，S31 只传显示模式（文字由 F103 display 本地按 mode 生成） */
@@ -478,8 +590,43 @@ void HalRecogRequest(void) {
     recog_trigger(&g_recog);
 }
 
+/*
+ * 报警快照（2026-12-08 由"只打日志"改为真的落盘）
+ *
+ * 原实现只 ESP_LOGI 一行，报警现场什么证据都没留下。
+ * 现在把"时间戳 + 阶段 + 温度 + 热点坐标 + 状态机状态"写成
+ * /sdcard/alarm_<phase>_<ms>.log，便于事后追溯。
+ *
+ * 不存热像像素：热像帧在 ESP32 侧是 160×120 索引（19 KB），
+ * 每次报警都存会快速写满卡；先落结构化文本，需要图时再叠加。
+ */
 void HalSnapshotAlarm(uint8_t phase) {
     ESP_LOGI(kTag, "snapshot phase=%u t_max=%.1f", (unsigned)phase, g_last_t_max);
+
+    if (!tf_is_mounted()) {
+        ESP_LOGW(kTag, "snapshot: TF 未挂载，跳过落盘（保护链不受影响）");
+        return;
+    }
+    char path[64];
+    snprintf(path, sizeof(path), "/sdcard/alarm_%u_%lu.log",
+             (unsigned)phase, (unsigned long)NowMs());
+
+    FILE *fp = fopen(path, "w");
+    if (fp == nullptr) {
+        ESP_LOGW(kTag, "snapshot: 打不开 %s", path);
+        return;
+    }
+    const app_config_t *cfg = app_config_get();
+    fprintf(fp, "phase=%u\n", (unsigned)phase);
+    fprintf(fp, "uptime_ms=%lu\n", (unsigned long)NowMs());
+    fprintf(fp, "state=%s\n", app_state_name(g_ctx.state));
+    fprintf(fp, "t_max_c=%.2f\n", (double)g_last_t_max);
+    fprintf(fp, "station=%u\n", (unsigned)g_ctx.station);
+    fprintf(fp, "relay=%u motor=%u locked=%u\n",
+            (unsigned)g_ctx.relay_closed, (unsigned)g_ctx.motor_pwr_on,
+            (unsigned)cfg->locked);
+    fclose(fp);
+    ESP_LOGI(kTag, "snapshot saved: %s", path);
 }
 
 /*
@@ -548,7 +695,8 @@ void HandleJudgeResult(judge_result_t jr, const hotspot_t &hs, uint32_t now) {
         /* 坐标匹配元件（§11.3）：命中则携带位号播报 */
         judge_hit_t hit;
         memset(&hit, 0, sizeof(hit));
-        const bool matched = judge_match_hotspot(&g_map, nullptr, hs.x, hs.y,
+        const bool matched = judge_match_hotspot(
+            &g_map, g_affine.valid ? &g_affine : nullptr, hs.x, hs.y,
                                                  2 /*expand_px*/, 8 /*nearest_max_px*/,
                                                  &hit);
         if (jr == JUDGE_CUT) {
@@ -888,6 +1036,8 @@ extern "C" void app_main(void) {
         ESP_LOGW(kTag, "storage: TF 不可用 -> element map 走 NVS 回退/区域报警");
     }
 
+    LoadAffineFromNvs();
+
     memset(&g_map, 0, sizeof(g_map));
     {
         uint8_t degraded = 0U;
@@ -1056,8 +1206,16 @@ extern "C" void app_main(void) {
      *   所以这里不 ESP_ERROR_CHECK，失败只打日志继续跑。
      */
     {
+        /* 云端语音：读 API Key（在 WiFi 之后调用才可能 ready） */
+        if (cloud_voice_init()) {
+            ESP_LOGI(kTag, "cloud voice ENABLED (真 TTS + 云端 ASR)");
+        } else {
+            ESP_LOGW(kTag, "cloud voice DISABLED -> 占位音节播报/无语音指令");
+        }
+
         ws_server_set_cmd_handler(WsCmdHandler);
         ws_server_on_config_changed(WsConfigChanged);
+        ws_server_set_voice_handler(VoiceTrigger);
 
         const app_config_t *cfg = app_config_get();
 

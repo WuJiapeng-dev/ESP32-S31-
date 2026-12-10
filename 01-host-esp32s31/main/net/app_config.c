@@ -19,6 +19,8 @@ bool app_config_init(void)
     strncpy(s_cfg.pass, APP_CFG_DEFAULT_PASS, sizeof(s_cfg.pass) - 1);
     s_cfg.locked = 0;
     s_cfg.warn_c_x10 = APP_CFG_DEFAULT_WARN_X10;
+    s_cfg.api_key[0] = '\0';                 /* 空 = 云端语音禁用 */
+    strncpy(s_cfg.tts_voice, "stella", sizeof(s_cfg.tts_voice) - 1);
     s_cfg.cut_c_x10 = APP_CFG_DEFAULT_CUT_X10;
 
     /*
@@ -53,6 +55,14 @@ bool app_config_init(void)
     if (nvs_get_str(h, "wifi_pass", s_cfg.pass, &len) == ESP_OK) {
         ESP_LOGI(kTag, "loaded wifi password (%u chars)", (unsigned)strlen(s_cfg.pass));
     }
+    len = sizeof(s_cfg.api_key);
+    if (nvs_get_str(h, "api_key", s_cfg.api_key, &len) == ESP_OK && s_cfg.api_key[0]) {
+        ESP_LOGI(kTag, "loaded api key (%u chars) -> 云端语音可用", (unsigned)strlen(s_cfg.api_key));
+    } else {
+        ESP_LOGW(kTag, "no api key -> 云端 TTS/ASR 禁用（占位音节播报）");
+    }
+    len = sizeof(s_cfg.tts_voice);
+    (void)nvs_get_str(h, "tts_voice", s_cfg.tts_voice, &len);
     (void)nvs_get_u8(h, "lock", &s_cfg.locked);
     (void)nvs_get_i32(h, "warn_c", &s_cfg.warn_c_x10);
     (void)nvs_get_i32(h, "cut_c", &s_cfg.cut_c_x10);
@@ -79,6 +89,8 @@ bool app_config_save(void)
     bool ok = true;
     ok = ok && (nvs_set_str(h, "wifi_ssid", s_cfg.ssid) == ESP_OK);
     ok = ok && (nvs_set_str(h, "wifi_pass", s_cfg.pass) == ESP_OK);
+    ok = ok && (nvs_set_str(h, "api_key", s_cfg.api_key) == ESP_OK);
+    ok = ok && (nvs_set_str(h, "tts_voice", s_cfg.tts_voice) == ESP_OK);
     ok = ok && (nvs_set_u8(h, "lock", s_cfg.locked) == ESP_OK);
     ok = ok && (nvs_set_i32(h, "warn_c", s_cfg.warn_c_x10) == ESP_OK);
     ok = ok && (nvs_set_i32(h, "cut_c", s_cfg.cut_c_x10) == ESP_OK);
@@ -132,3 +144,25 @@ bool app_config_set_locked(uint8_t locked)
 }
 
 uint8_t app_config_get_locked(void) { return s_cfg.locked; }
+
+bool app_config_set_voice(const char *api_key, const char *voice)
+{
+    if (api_key == NULL) {
+        return false;
+    }
+    if (strlen(api_key) >= sizeof(s_cfg.api_key)) {
+        ESP_LOGE(kTag, "api key too long (%u >= %u)",
+                 (unsigned)strlen(api_key), (unsigned)sizeof(s_cfg.api_key));
+        return false;
+    }
+    memset(s_cfg.api_key, 0, sizeof(s_cfg.api_key));
+    strncpy(s_cfg.api_key, api_key, sizeof(s_cfg.api_key) - 1);
+
+    if (voice != NULL && voice[0] != '\0' && strlen(voice) < sizeof(s_cfg.tts_voice)) {
+        memset(s_cfg.tts_voice, 0, sizeof(s_cfg.tts_voice));
+        strncpy(s_cfg.tts_voice, voice, sizeof(s_cfg.tts_voice) - 1);
+    }
+    ESP_LOGI(kTag, "voice cfg -> api_key=%s, voice=%s",
+             s_cfg.api_key[0] ? "(set)" : "(empty, disabled)", s_cfg.tts_voice);
+    return app_config_save();
+}

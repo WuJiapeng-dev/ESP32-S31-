@@ -224,6 +224,12 @@ bool audio_self_test(char *reason, uint32_t cap);
  */
 bool audio_play_test_tone(uint32_t freq_hz, uint32_t ms);
 
+/* ---- 云端语音支持（2026-12-08 新增，供 net/cloud_voice.c 使用）---- */
+bool audio_play_pcm_begin(void);
+bool audio_play_pcm_write(const int16_t *mono, size_t samples);
+void audio_play_pcm_end(void);
+bool audio_record_pcm(int16_t *mono, size_t samples, uint32_t timeout_ms);
+
 #ifdef __cplusplus
 }
 #endif

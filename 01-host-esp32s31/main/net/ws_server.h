@@ -54,6 +54,9 @@ void ws_server_set_cmd_handler(bool (*fn)(uint8_t cmd, int16_t arg));
 /** 配置被改动后的回调（阈值/锁定变化时通知主程序） */
 void ws_server_on_config_changed(void (*fn)(void));
 
+/** 注入语音触发回调（网站发 cmd=voice 时执行"听一句识别"） */
+void ws_server_set_voice_handler(bool (*fn)(void));
+
 /** 是否至少有一个网站连着 */
 bool ws_server_has_client(void);
 

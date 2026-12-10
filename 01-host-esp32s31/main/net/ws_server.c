@@ -86,8 +86,13 @@ static ws_cmd_fn_t s_cmd_fn = NULL;
 typedef void (*ws_cfg_fn_t)(void);
 static ws_cfg_fn_t s_cfg_changed_fn = NULL;
 
+/* 语音触发回调（由 main.cpp 注入）：网站发 cmd=voice 时执行"听一句识别" */
+typedef bool (*ws_voice_fn_t)(void);
+static ws_voice_fn_t s_voice_fn = NULL;
+
 void ws_server_set_cmd_handler(ws_cmd_fn_t fn) { s_cmd_fn = fn; }
 void ws_server_on_config_changed(ws_cfg_fn_t fn) { s_cfg_changed_fn = fn; }
+void ws_server_set_voice_handler(ws_voice_fn_t fn) { s_voice_fn = fn; }
 
 /* ------------------------------------------------------------------ */
 /* 极简 JSON 取值（不做完整解析，只找 key 后的值）                       */
@@ -227,8 +232,33 @@ static void handle_text(const char *js)
         return;   /* 只有 {"auth":..} 的连接帧，忽略 */
     }
 
-    if (strcmp(cmd, "stats") == 0) {
-        thermal_hotspot_t spot;
+    if (strcmp(cmd, "voice") == 0) {
+        /* 触发一次"听一句 → 云端 ASR → 命令词"；由 main.cpp 注入的回调执行 */
+        if (s_voice_fn != NULL && s_voice_fn()) {
+            send_text("{\"ok\":true,\"msg\":\"listening 3s...\"}");
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"cloud voice not ready (need api key + wifi)\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "apikey") == 0) {
+        char key[129] = {0};
+        char voice[17] = {0};
+        if (json_str(js, "key", key, sizeof(key))) {
+            (void)json_str(js, "voice", voice, sizeof(voice));
+            if (app_config_set_voice(key, voice[0] ? voice : NULL)) {
+                send_text("{\"ok\":true,\"msg\":\"api key saved, reboot to apply\"}");
+            } else {
+                send_text("{\"ok\":false,\"msg\":\"save failed\"}");
+            }
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"missing key\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "stats") == 0) {        thermal_hotspot_t spot;
         thermal_get_hotspot(&spot);
         wifi_sta_status_t w;
         wifi_sta_get(&w);

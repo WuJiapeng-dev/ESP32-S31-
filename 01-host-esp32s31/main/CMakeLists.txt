@@ -29,6 +29,8 @@ idf_component_register(
         "${MAIN_DIR}/net/wifi_sta.c"
         "${MAIN_DIR}/net/ws_server.c"
         "${MAIN_DIR}/net/storage.c"
+        "${MAIN_DIR}/net/cloud_voice.c"
+        "${MAIN_DIR}/../tools/calib/calibrate.c"
         "${MAIN_DIR}/thermal/thermal_optics.c"
         "${MAIN_DIR}/judge/judge.c"
         "${MAIN_DIR}/protect/power_manager.c"
@@ -49,6 +51,7 @@ idf_component_register(
         "${MAIN_DIR}/thermal"
         "${MAIN_DIR}/disp"
         "${MAIN_DIR}/net"
+        "${MAIN_DIR}/../tools/calib"
         "${MAIN_DIR}/judge"
         "${MAIN_DIR}/protect"
         "${MAIN_DIR}/audio"
@@ -61,6 +64,9 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_spi
         esp_http_server
+        esp_http_client
+        esp-tls
+        mbedtls
         esp_wifi
         esp_netif
         esp_event

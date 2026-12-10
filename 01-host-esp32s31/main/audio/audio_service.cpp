@@ -812,3 +812,104 @@ bool audio_play_test_tone(uint32_t freq_hz, uint32_t ms)
              (unsigned)g_i2s_bytes);
     return true;
 }
+
+/* ===================================================================== */
+/* 云端语音支持：任意 PCM 录音 / 播放（2026-12-08 新增）                 */
+/*                                                                        */
+/* 为什么需要：原 audio_service 只有"占位音节"播报与周期性麦克风统计，    */
+/* 没有对外提供「录一段 PCM」与「播一段外部 PCM」的能力，而云端 TTS/ASR   */
+/* 正需要这两件事。这里只加两个最薄的接口，复用已有的                    */
+/* Es8389SetDacRef()（ADC/DAC 态切换）与 I2S 句柄，不改原有逻辑。         */
+/* ===================================================================== */
+
+/** 播报用的立体声缓冲（L=R），8 KB 单声道对应 16 KB */
+static int16_t s_pcm_mono[1024];
+static int16_t s_pcm_stereo[2048];
+
+bool audio_play_pcm_begin(void)
+{
+    if (!g_inited || g_tx == nullptr) {
+        return false;
+    }
+    /* 播放期间禁止麦克风喂识别（防自激），与原 TTS 一致 */
+    g_speaking = true;
+    Es8389SetDacRef(true);
+    (void)gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 1);
+    return true;
+}
+
+bool audio_play_pcm_write(const int16_t *mono, size_t samples)
+{
+    if (!g_inited || g_tx == nullptr || mono == nullptr || samples == 0U) {
+        return false;
+    }
+    size_t off = 0;
+    while (off < samples) {
+        size_t n = samples - off;
+        if (n > (sizeof(s_pcm_mono) / sizeof(s_pcm_mono[0]))) {
+            n = sizeof(s_pcm_mono) / sizeof(s_pcm_mono[0]);
+        }
+        const size_t st = MonoToStereoLr(mono + off,
+                                        n,
+                                        s_pcm_stereo,
+                                        sizeof(s_pcm_stereo) / sizeof(s_pcm_stereo[0]));
+        size_t written = 0;
+        const esp_err_t err = i2s_channel_write(g_tx, s_pcm_stereo,
+                                               st * sizeof(int16_t), &written, 200);
+        if (err != ESP_OK) {
+            ESP_LOGW(kTag, "play_pcm write failed: %s", esp_err_to_name(err));
+            return false;
+        }
+        g_i2s_bytes += static_cast<uint32_t>(written);
+        off += n;
+    }
+    return true;
+}
+
+void audio_play_pcm_end(void)
+{
+    if (!g_inited) {
+        return;
+    }
+    (void)gpio_set_level(static_cast<gpio_num_t>(BOARD_AUDIO_PA_CTRL_GPIO), 0);
+    Es8389SetDacRef(false);
+    g_speaking = false;
+}
+
+/**
+ * @brief 录入一段单声道 16 kHz PCM（阻塞）
+ *
+ * 与 MicTask 共用 I2S RX，所以调用方必须保证不在播报期间调用
+ * （播报会切 DAC 态，RX 数据无意义）。本工程里 ASR 与播报严格串行。
+ */
+bool audio_record_pcm(int16_t *mono, size_t samples, uint32_t timeout_ms)
+{
+    if (!g_inited || g_rx == nullptr || mono == nullptr || samples == 0U) {
+        return false;
+    }
+    static int16_t s_rec_buf[512 * 2];   /* 立体声帧，读左声道 */
+    size_t got = 0;
+    const uint32_t t0 = NowMs();
+    while (got < samples) {
+        if ((NowMs() - t0) > timeout_ms) {
+            ESP_LOGW(kTag, "record timeout: %u/%u samples", (unsigned)got, (unsigned)samples);
+            break;
+        }
+        size_t want = samples - got;
+        if (want > 512U) {
+            want = 512U;
+        }
+        size_t bytes = 0;
+        const esp_err_t err = i2s_channel_read(g_rx, s_rec_buf, want * 2U * sizeof(int16_t),
+                                               &bytes, 200);
+        if (err != ESP_OK || bytes == 0U) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
+        const size_t frames = bytes / (2U * sizeof(int16_t));
+        for (size_t i = 0; i < frames && got < samples; ++i) {
+            mono[got++] = s_rec_buf[i * 2];   /* 取左声道 */
+        }
+    }
+    return got >= samples;
+}

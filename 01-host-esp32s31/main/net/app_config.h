@@ -35,6 +35,8 @@ extern "C" {
 
 #define APP_CFG_SSID_MAX   33
 #define APP_CFG_PASS_MAX   65
+#define APP_CFG_APIKEY_MAX 129   /* DeepSeek API Key（Bearer） */
+#define APP_CFG_VOICE_MAX  17    /* 音色名：stella / tide */
 #define APP_CFG_DEFAULT_SSID "ThermalGuard"
 #define APP_CFG_DEFAULT_PASS "12345678"
 
@@ -50,6 +52,16 @@ typedef struct {
     uint8_t  locked;        /* 报警锁定（跨重启保持） */
     int32_t  warn_c_x10;    /* 预警阈值 ×10 */
     int32_t  cut_c_x10;     /* 断电阈值 ×10 */
+
+    /* ---- 云端语音（2026-12-08 新增，参考 laba(deepseeek) 实现）----
+     * TTS/ASR 都走 DeepSeek 官方 HTTP 接口：
+     *   POST https://api.deepseek.com/v1/tools/tts  {"text","voice_id","format":"pcm"}
+     *   POST https://api.deepseek.com/v1/tools/asr  multipart WAV
+     * 需要用户在网站/串口填自己的 API Key（Bearer）。空 = 云端语音禁用，
+     * 退回原来的占位音节播报，其余功能不受影响。
+     */
+    char     api_key[APP_CFG_APIKEY_MAX];
+    char     tts_voice[APP_CFG_VOICE_MAX];   /* stella(女) / tide(男) */
 } app_config_t;
 
 /** 初始化 NVS 并载入配置（无则写入默认值）。返回 false 表示 NVS 不可用，配置仅存内存 */
@@ -63,6 +75,9 @@ bool app_config_save(void);
 
 /** 改 WiFi 并保存 */
 bool app_config_set_wifi(const char *ssid, const char *pass);
+
+/** 改云端语音 API Key 与音色并保存（key 为空 = 禁用云端语音） */
+bool app_config_set_voice(const char *api_key, const char *voice);
 
 /** 改阈值并保存（warn 必须 < cut） */
 bool app_config_set_thresholds(int32_t warn_c_x10, int32_t cut_c_x10);
