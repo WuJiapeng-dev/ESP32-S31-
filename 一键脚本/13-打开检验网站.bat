@@ -1,19 +1,57 @@
 @echo off
-chcp 65001 >nul
+chcp 65001 >nul 2>nul
+setlocal
 set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
 cd /d "%~dp0.."
+set "WEBROOT=%CD%\03-web-verify"
+set "PORT=8000"
+
 echo ============================================
-echo   打开检验网站（热像 + 可见光同屏）
+echo   Web Verify Site Launcher
 echo ============================================
 echo.
-echo 提示：必须走 http://localhost，不能双击 index.html
-echo       WebSerial 只在安全上下文可用
+echo   Site dir : %WEBROOT%
+echo   URL      : http://127.0.0.1:%PORT%/index.html
 echo.
-echo 正在启动本地 http 服务（端口 8000）...
-start "检验网站服务" cmd /c python -m http.server 8000 --directory 03-web-verify
-timeout /t 2 /nobreak >nul
-echo 正在打开浏览器...
-start "" http://localhost:8000/index.html
+echo   Keep this window OPEN (closing it stops the server)
+echo   Use 127.0.0.1, NOT localhost (IPv6 may fail)
+echo ============================================
 echo.
-echo 服务已启动。关闭本窗口不会停止服务，需手动关掉那个命令行窗口。
+
+if not exist "%WEBROOT%\index.html" (
+    echo [ERROR] index.html not found: %WEBROOT%
+    echo         Put this script under the ???? folder.
+    echo.
+    pause
+    exit /b 1
+)
+
+set "PYEXE="
+if exist "C:\Espressif\tools\python\python.exe" set "PYEXE=C:\Espressif\tools\python\python.exe"
+if not defined PYEXE if exist "C:\Users\yyn\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe" set "PYEXE=C:\Users\yyn\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
+if not defined PYEXE where python >nul 2>nul && set "PYEXE=python"
+if not defined PYEXE (
+    echo [ERROR] python not found.
+    echo         Install Python or edit PYEXE in this script.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo [1/2] Python: %PYEXE%
+echo [2/2] Starting server on port %PORT% ...
+echo.
+echo   Browser will open in 2 seconds.
+echo   If not, open manually: http://127.0.0.1:%PORT%/index.html
+echo.
+
+start "" cmd /c "ping -n 3 127.0.0.1 >nul & start "" http://127.0.0.1:%PORT%/index.html"
+
+"%PYEXE%" -m http.server %PORT% --bind 0.0.0.0 --directory "%WEBROOT%"
+
+echo.
+echo ============================================
+echo   Server stopped
+echo ============================================
+pause

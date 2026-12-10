@@ -1,0 +1,2579 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>电路板过热保护器 · 一期检验台</title>
+<!--
+  模块 13 · 一期配套检验网站门户
+
+  契约：§11.1 JSON 命令/事件、§11.4 NVS、§3.2 thermal_*
+  组件化：本页只做导航与加载；协议层见 src/protocol.js（供二期小程序复用），
+          各面板见 src/panels/*.js。
+
+  引脚落值（§17）：网页不直接占用 GPIO；连接通过
+    - WebSocket（WiFi 局域网，默认）ws://<ip>/ws
+    - WebSerial（USB CDC，需 Chrome/Edge）
+    - Web Bluetooth（BLE GATT）
+-->
+<style>
+  :root {
+    --bg: #0f1419; --panel: #1a2028; --panel2: #222a35; --line: #2d3742;
+    --fg: #e6edf3; --dim: #8b98a5; --accent: #4a9eff; --ok: #3fb950;
+    --warn: #d29922; --err: #f85149; --danger: #da3633;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--fg);
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); display: inline-block; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; }
+  input, select, button, textarea {
+    font: inherit; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  nav { display: flex; gap: 2px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; }
+  nav button {
+    border: none; border-bottom: 2px solid transparent; border-radius: 0;
+    background: transparent; padding: 9px 14px; color: var(--dim); white-space: nowrap;
+  }
+  nav button.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 16px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; margin-bottom: 12px;
+  }
+  .card h2 { font-size: 13px; margin: 0 0 10px; color: var(--accent); font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } .grid3 { grid-template-columns: 1fr 1fr; } }
+  .stat { background: var(--panel2); border-radius: 6px; padding: 8px 10px; }
+  .stat .k { color: var(--dim); font-size: 11px; }
+  .stat .v { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .v.ok { color: var(--ok); } .v.warn { color: var(--warn); } .v.err { color: var(--err); }
+  .cmdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .cmdgrid button { padding: 11px 8px; text-align: left; }
+  .cmdgrid button .id { color: var(--dim); font-size: 11px; margin-right: 5px; }
+  .cmdgrid button.hi { border-color: var(--danger); }
+  .logbox {
+    background: #0b0f14; border: 1px solid var(--line); border-radius: 6px;
+    font: 12px/1.45 ui-monospace, Consolas, monospace; height: 260px; overflow-y: auto;
+    padding: 8px; white-space: pre-wrap; word-break: break-all;
+  }
+  .logbox .t { color: var(--dim); }
+  .logbox .l-info { color: var(--fg); } .logbox .l-ok { color: var(--ok); }
+  .logbox .l-warn { color: var(--warn); } .logbox .l-error { color: var(--err); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 500; }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
+  .tag.g { background: #1a3a1f; color: var(--ok); }
+  .tag.y { background: #3a3317; color: var(--warn); }
+  .tag.r { background: #3a1a1a; color: var(--err); }
+  .tag.b { background: #17303f; color: var(--accent); }
+  #modal {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6);
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  #modal.show { display: flex; }
+  #modal .box {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 20px 22px; max-width: 420px; width: 90%;
+  }
+  #modal h3 { margin: 0 0 10px; color: var(--warn); font-size: 15px; }
+  .muted { color: var(--dim); }
+  .mono { font-family: ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<div style="background:#1b3a4b;border:1px solid #2d6a85;border-radius:6px;padding:10px 14px;margin:0 0 14px;font-size:13px;color:#bfe3f5">
+  <b>单文件版</b>：本文件已包含全部代码，无需安装任何东西，双击即可打开。
+  连接设备请选 <b>WebSocket (WiFi)</b>，地址填 <code>ws://&lt;设备IP&gt;/ws</code>。
+</div>
+
+<header>
+  <h1>⚡ 电路板过热保护器 · 一期检验台</h1>
+  <span class="dot" id="connDot"></span>
+  <span id="connText" class="muted">未连接</span>
+  <span class="grow"></span>
+  <div class="row">
+    <select id="transportSel">
+      <option value="websocket">WebSocket (WiFi)</option>
+      <option value="webserial">WebSerial (USB)</option>
+      <option value="ble">Web Bluetooth</option>
+    </select>
+    <input id="wsUrl" value="ws://192.168.4.1/ws" size="24" title="设备局域网地址">
+    <input id="authKey" placeholder="共享密钥（可选）" size="14">
+    <button class="primary" id="btnConnect">连接</button>
+    <button class="ghost" id="btnDisconnect" disabled>断开</button>
+  </div>
+</header>
+
+<nav>
+  <button class="active" data-tab="overview">总览</button>
+  <button data-tab="screen">画面</button>
+  <button data-tab="commands">命令台</button>
+  <button data-tab="thermal">热像</button>
+  <button data-tab="logs">日志/快照</button>
+  <button data-tab="config">配置</button>
+  <button data-tab="serial">双串口</button>
+  <button data-tab="accept">验收清单</button>
+</nav>
+
+<main>
+
+<!-- ================= 总览 ================= -->
+<section class="panel active" id="panel-overview">
+  <div class="card">
+    <h2>实时状态（订阅 0x02 状态帧 / 事件）</h2>
+    <div class="grid3">
+      <div class="stat"><div class="k">主状态 state</div><div class="v" id="st-state">IDLE</div></div>
+      <div class="stat"><div class="k">最高温 t_max</div><div class="v" id="st-tmax">--</div></div>
+      <div class="stat"><div class="k">工位 station</div><div class="v" id="st-station">0</div></div>
+      <div class="stat"><div class="k">继电器 relay</div><div class="v" id="st-relay">断开</div></div>
+      <div class="stat"><div class="k">电机电源 motor_pwr</div><div class="v" id="st-motor">断</div></div>
+      <div class="stat"><div class="k">锁定 locked</div><div class="v" id="st-locked">否</div></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>热成像自动配置</h2>
+      <div class="grid3">
+        <div class="stat"><div class="k">连接状态</div><div class="v" id="th-ok">--</div></div>
+        <div class="stat"><div class="k">FFC 快门</div><div class="v" id="th-ffc">--</div></div>
+        <div class="stat"><div class="k">帧率</div><div class="v" id="th-fps">--</div></div>
+      </div>
+      <p class="muted" id="th-reason" style="margin:8px 0 0">—</p>
+      <div class="row" style="margin-top:10px">
+        <button id="btnThermalInit">重新初始化</button>
+        <button id="btnThermalCalib">FFC 校准（仅 WAIT_ARM）</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>协议日志</h2>
+      <div class="logbox" id="protoLog"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 命令台 ================= -->
+<section class="panel" id="panel-commands">
+  <div class="card">
+    <h2>语音入口（2026-12-10 新增）</h2>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <button class="primary" id="btnVoice" style="font-size:15px;padding:12px 20px">🎤 说话（3 秒）</button>
+      <button id="btnMicTest">麦克风自检（不联网）</button>
+      <button id="btnUnlock">解除报警锁定</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">
+      点「说话」后 3 秒内说命令词（如：断开继电器）。串口应出现
+      <code>[VOICE] listening 3s</code> 与 <code>[ASR] 识别: "..."</code>。
+      「麦克风自检」不联网，只录 1 秒并在串口打印 <code>rms/peak</code>，用于判断麦克风通路是否正常。
+    </p>
+  </div>
+  <div class="card">
+    <h2>13 个快捷按钮（映射到新固件 12 条命令，高危需二次确认）</h2>
+    <div class="cmdgrid" id="cmdGrid"></div>
+    <p class="muted" style="margin:8px 0 0">
+      灰色「未接通」的三项（重新识别 / 保存元件地图 / 确认）当前固件未实现，点击只会发送 stats。
+    </p>
+  </div>
+  <div class="card">
+    <h2>自定义 JSON 发送</h2>
+    <div class="row">
+      <textarea id="jsonInput" rows="3" style="flex:1" class="mono"
+        placeholder='{"cmd":"stats"}'></textarea>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="primary" id="btnSendJson">发送</button>
+      <span class="muted" id="jsonHint">新固件 12 条命令直发，不回 seq/ack；设备返回 {"ok":true} 或 {"stats":{...}}</span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>最近 ack</h2>
+    <table><thead><tr><th>时间</th><th>cmd</th><th>seq</th><th>ok</th></tr></thead>
+      <tbody id="ackBody"></tbody></table>
+  </div>
+</section>
+
+<!-- ================= 画面（2026-12-10：按提示词 18 §6 如实标注） ================= -->
+<section class="panel" id="panel-screen">
+  <div class="card" id="screenNoticeCard">
+    <h2>⚠ 本固件不支持网页看图</h2>
+    <p style="margin:6px 0 0">
+      当前固件（<code>thermal_guard_s31_full</code>，2026-12-10 版）的实时画面
+      <strong>只走 UART 发给 STM32，由 STM32 驱动屏幕显示</strong>；
+      WiFi/WebSocket 通道<strong>只推送状态 JSON，不推送 0x01/0x05 二进制图像帧</strong>。
+    </p>
+    <p style="margin:8px 0 0">
+      因此本页签<strong>不会有图像</strong>——这是已知限制，不是故障。
+      看实时热像请看 <strong>STM32 屏幕</strong>；本页签可用于确认连接与状态。
+    </p>
+    <p class="muted" style="margin:10px 0 0">
+      若后续固件实现"WebSocket 推 0x01 帧"，本页签会自动恢复显示，无需改网页。
+      下方画布保留但会保持黑屏。
+    </p>
+  </div>
+  <div class="card">
+    <h2>实时画面（保留位，当前固件不推帧）</h2>
+    <div class="grid2">
+      <div>
+        <div class="muted" style="margin-bottom:6px">热像 80×60 → 320×240（0x01）— 当前无数据</div>
+        <canvas id="cvThermal" width="320" height="240"
+                style="width:100%;max-width:520px;image-rendering:auto;background:#000;border-radius:6px;border:1px solid var(--line)"></canvas>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:6px">可见光 160×120 → 480×360（0x05）— 当前无数据</div>
+        <canvas id="cvVisible" width="480" height="360"
+                style="width:100%;max-width:520px;image-rendering:auto;background:#000;border-radius:6px;border:1px solid var(--line)"></canvas>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:10px">
+      历史说明：旧契约设计过 0x01 热像帧 / 0x05 可见光帧经同一 reader 分流，
+      带宽账为 4.5 Mbps ≈ 562 kB/s、可见光单帧 38400 B。当前固件未实现该推流。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>状态条（0x02 状态帧，1 Hz）</h2>
+    <div class="grid3">
+      <div class="stat"><div class="k">主状态</div><div class="v" id="scr-state">--</div></div>
+      <div class="stat"><div class="k">最高温</div><div class="v" id="scr-tmax">--</div></div>
+      <div class="stat"><div class="k">工位</div><div class="v" id="scr-station">--</div></div>
+      <div class="stat"><div class="k">继电器</div><div class="v" id="scr-relay">--</div></div>
+      <div class="stat"><div class="k">电机电源</div><div class="v" id="scr-motor">--</div></div>
+      <div class="stat"><div class="k">画面帧率</div><div class="v" id="scr-fps">0.0</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>计数（fps / 丢帧 / CRC 错，§8.3-4）</h2>
+    <div class="grid3">
+      <div class="stat"><div class="k">热像帧总数</div><div class="v" id="scr-thermal-count">0</div></div>
+      <div class="stat"><div class="k">可见光帧总数</div><div class="v" id="scr-visible-count">0</div></div>
+      <div class="stat"><div class="k">渲染丢帧</div><div class="v" id="scr-dropped">0</div></div>
+      <div class="stat"><div class="k">CRC 错</div><div class="v" id="scr-crc">0</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>命令面板（0x03 带 seq，200ms 超时重发 ×3）</h2>
+    <div class="row">
+      <button class="primary" id="scr-btnCapture">拍照（抓一帧可见光）</button>
+      <button id="scr-btnToggleVis">切换可见光</button>
+      <button class="danger" id="scr-btnPwrCut">断电（CMD_PWR_CUT）</button>
+      <span class="muted" id="scr-cmdStatus">就绪</span>
+    </div>
+    <p class="muted" style="margin-top:8px">
+      说明：按钮显示 pending / ack / 失败三态；没有设备时按钮会显示"未连接"。
+    </p>
+  </div>
+</section>
+
+<!-- ================= 热像 ================= -->
+<section class="panel" id="panel-thermal">
+  <div class="card">
+    <h2>实时热像（设备推送 heatmap，80×60 → 320×240）</h2>
+    <canvas id="heatCanvas" width="320" height="240"
+            style="width:100%;max-width:640px;image-rendering:pixelated;background:#000;border-radius:6px"></canvas>
+    <p class="muted">若设备未推送热像，可用下方命令触发 thermal_init。</p>
+    <div class="row">
+      <button id="btnThermalInit2">thermal_init</button>
+      <button id="btnThermalCfg">get_thermal_cfg</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 日志/快照 ================= -->
+<section class="panel" id="panel-logs">
+  <div class="card">
+    <h2>设备日志（get_log，seq / ts_ms / type / t_max）</h2>
+    <div class="row"><button class="primary" id="btnGetLog">拉取日志</button>
+      <span class="muted" id="logCount"></span></div>
+    <table style="margin-top:10px"><thead>
+      <tr><th>seq</th><th>ts_ms</th><th>type</th><th>t_max(0.1℃)</th><th>station</th><th>detail</th></tr>
+    </thead><tbody id="logBody"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>报警快照（§11.2 报警前 1–2 帧 + 后 1–2 帧）</h2>
+    <div id="snapshotArea" class="muted">暂无快照。设备报警时会经 evt=alarm 推送。</div>
+  </div>
+</section>
+
+<!-- ================= 配置 ================= -->
+<section class="panel" id="panel-config">
+  <div class="grid2">
+    <div class="card">
+      <h2>阈值（set_threshold，§6）</h2>
+      <div class="row"><label>报警阈值 ℃</label><input id="cfgWarn" type="number" value="70" style="width:90px">
+        <button data-set-thr="thr_warn" data-input="cfgWarn">应用</button></div>
+      <div class="row" style="margin-top:8px"><label>断电阈值 ℃</label><input id="cfgCut" type="number" value="90" style="width:90px">
+        <button data-set-thr="thr_cut" data-input="cfgCut">应用</button></div>
+    </div>
+    <div class="card">
+      <h2>WiFi（config_wifi，NVS cfg/wifi_ssid、wifi_pass）</h2>
+      <div class="row"><input id="cfgSsid" placeholder="SSID" style="flex:1"></div>
+      <div class="row" style="margin-top:8px"><input id="cfgPass" placeholder="密码" type="password" style="flex:1">
+        <button class="primary" id="btnWifi">保存</button></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>命令词（set_cmdword，13 条）</h2>
+    <div id="cmdwordList"></div>
+  </div>
+  <div class="card">
+    <h2>配置迁移（export_cfg / import_cfg）</h2>
+    <div class="row"><button id="btnExport">导出</button><button id="btnImport">导入</button></div>
+    <textarea id="cfgJson" rows="6" class="mono" style="width:100%;margin-top:8px"
+      placeholder="配置 JSON"></textarea>
+  </div>
+</section>
+
+<!-- ================= 双串口 ================= -->
+<section class="panel" id="panel-serial">
+  <p class="muted">WebSerial 分别连接 ESP32-S31 USB CDC 与 STM32 USB-TTL。行格式
+    <span class="mono">[tag hh:mm:ss.mmm] line</span>，与 00-shared/tools/serial 的 bat 同源。</p>
+  <div class="grid2">
+    <div class="card">
+      <h2>ESP32-S31 串口</h2>
+      <div class="row">
+        <button class="primary" data-serial="esp32">连接</button>
+        <button data-serial-stop="esp32">断开</button>
+        <button data-serial-pause="esp32">暂停</button>
+        <button data-serial-clear="esp32">清屏</button>
+        <button data-serial-dl="esp32">下载 .log</button>
+      </div>
+      <div class="row" style="margin-top:8px"><input data-serial-filter="esp32" placeholder="过滤关键字" style="flex:1"></div>
+      <div class="logbox" id="serialEsp32" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>STM32F103 串口</h2>
+      <div class="row">
+        <button class="primary" data-serial="stm32">连接</button>
+        <button data-serial-stop="stm32">断开</button>
+        <button data-serial-pause="stm32">暂停</button>
+        <button data-serial-clear="stm32">清屏</button>
+        <button data-serial-dl="stm32">下载 .log</button>
+      </div>
+      <div class="row" style="margin-top:8px"><input data-serial-filter="stm32" placeholder="过滤关键字" style="flex:1"></div>
+      <div class="logbox" id="serialStm32" style="margin-top:8px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 验收清单 ================= -->
+<section class="panel" id="panel-accept">
+  <div class="card">
+    <h2>验收清单（大纲 §7 第 1–19 条）</h2>
+    <table><thead><tr><th style="width:50px">编号</th><th>验收条</th><th style="width:90px">结果</th><th>证据/备注</th></tr></thead>
+      <tbody id="acceptBody"></tbody></table>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="btnExportReport">导出检验报告 (JSON)</button>
+      <button id="btnExportReportMd">导出为 Markdown</button>
+      <span class="muted" id="acceptSummary"></span>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<div id="modal">
+  <div class="box">
+    <h3>⚠ 高危命令二次确认</h3>
+    <p id="modalText"></p>
+    <p class="muted">请确认现场安全后再执行。此确认对应语音"确认"（§3.4）。</p>
+    <div class="row" style="justify-content:flex-end;margin-top:16px">
+      <button class="ghost" id="modalCancel">取消</button>
+      <button class="danger" id="modalOk">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<script>/* ===== protocol.js ===== */
+/**
+ * @file protocol.js
+ * @brief 模块 13 · 一期配套检验网站 —— 协议适配层（§11.1 JSON 契约）
+ *
+ * 契约来源：《项目总起大纲》§11.1 JSON 命令/事件、§11.4 NVS 键、§3.2 thermal_* 命令。
+ * **本文件是网页与二期小程序共用的协议唯一源**，不含任何 UI。
+ *
+ * 【JSON 命令（§11.1，19 条，不得发明）】
+ *   move / stop / reset / arm / disarm / motor_on / motor_off / shutdown /
+ *   set_threshold / set_cmdword / get_log / config_wifi / export_cfg / import_cfg /
+ *   reidentify / save_map / thermal_init / thermal_calib / get_thermal_cfg
+ *
+ * 【JSON 事件（§11.1，5 条）】
+ *   alarm / cutoff / dock / reset / calib
+ *
+ * 【传输层（三选一适配）】
+ *   - WebSocket（WiFi，默认）：ws://<ip>/ws
+ *   - WebSerial（USB CDC）：直接连 ESP32-S31 的 USB 口
+ *   - Web Bluetooth（BLE）：GATT 服务 UUID 固定
+ *   三者共用同一套 JSON 编解码与 request/ack 状态机。
+ *
+ * 【安全（提示词 13 强制）】
+ *   设备侧 WS/HTTP 仅局域网 + 共享密钥鉴权，默认关闭经配置开启，生产固件可编译期剔除。
+ *   本文件在每次请求中附带 `auth` 字段（共享密钥），不暴露公网。
+ *
+ * 【日志行格式（与 00-shared/tools/serial bat 同源）】
+ *   `[tag hh:mm:ss.mmm] line`   tag ∈ {esp32, stm32}
+ */
+'use strict';
+
+/* ===================================================================== */
+/* 1. 契约常量（与 00-shared/include/contract.h 一一对应，不得改）        */
+/* ===================================================================== */
+const JSON_CMDS = [
+  'move', 'stop', 'reset', 'arm', 'disarm', 'motor_on', 'motor_off', 'shutdown',
+  'set_threshold', 'set_cmdword', 'get_log', 'config_wifi', 'export_cfg', 'import_cfg',
+  'reidentify', 'save_map', 'thermal_init', 'thermal_calib', 'get_thermal_cfg',
+];
+
+const JSON_EVTS = ['alarm', 'cutoff', 'dock', 'reset', 'calib'];
+
+/* ===================================================================== */
+/* 1b. 新固件协议（2026-12-10，提示词 18 §4）                            */
+/*                                                                        */
+/* 【为什么必须新增一条通道】                                              */
+/*   上面的 19 条 JSON_CMDS 是旧固件契约：网页发 {cmd,seq}，设备回         */
+/*   {ack_cmd,seq,ok}，RequestTracker 靠 seq 配对。                        */
+/*   但当前固件（thermal_guard_s31_full，2026-12-10 版）只认 12 条命令，  */
+/*   且返回 {"ok":true,"msg":"..."} 或 {"stats":{...}}，**没有 seq、      */
+/*   没有 ack_cmd**。                                                      */
+/*   → 旧网页按 seq 等 ack，永远等不到，全部 ack timeout。这就是 P1。      */
+/*                                                                        */
+/* 【新通道的做法（红线）】                                                */
+/*   · 12 条命令一律**直发**，不进 RequestTracker、不发 seq、不等 ack      */
+/*   · {"ok":true} 只当作"命令已被接受"的普通响应，**不画成 ack 表**       */
+/*   · 状态靠每 2 秒轮询 {"cmd":"stats"} 拿，不依赖设备推送                */
+/*   · 命令名/参数以《使用与配置手册》§5.3 为唯一准绳，不许改名增删        */
+/* ===================================================================== */
+
+/** 新固件支持的 12 条命令（手册 §5.3，唯一准绳） */
+const NEW_FW_CMDS = [
+  'stats', 'view', 'unlock', 'relay', 'motor', 'move',
+  'dock', 'stop', 'wifi', 'thr', 'apikey', 'voice',
+];
+
+/**
+ * 13 个快捷按钮 → 新固件命令 的映射（提示词 18 §4 表 5）
+ * 每项：{ id, label, send() -> JSON 对象 }
+ * 说明：新命令里没有"重新识别/保存地图/确认"，按提示词要求
+ *       这三项映射到 stats 并在 UI 上注明"新固件未接通"。
+ */
+const NEW_FW_BUTTONS = [
+  { id: 'relay_close', label: '闭合继电器',  dangerous: true,  build: () => ({ cmd: 'relay', arg: 1 }) },
+  { id: 'relay_open',  label: '断开继电器',  dangerous: false, build: () => ({ cmd: 'relay', arg: 0 }) },
+  { id: 'motor_off',   label: '关闭移动',    dangerous: false, build: () => ({ cmd: 'motor', arg: 0 }) },
+  { id: 'motor_on',    label: '启动移动',    dangerous: false, build: () => ({ cmd: 'motor', arg: 1 }) },
+  { id: 'fwd',         label: '前进',        dangerous: false, build: () => ({ cmd: 'move', arg: 1 }) },
+  { id: 'back',        label: '后退',        dangerous: false, build: () => ({ cmd: 'move', arg: 2 }) },
+  { id: 'left',        label: '左转',        dangerous: false, build: () => ({ cmd: 'move', arg: 3 }) },
+  { id: 'right',       label: '右转',        dangerous: false, build: () => ({ cmd: 'move', arg: 4 }) },
+  { id: 'stop',        label: '停止',        dangerous: false, build: () => ({ cmd: 'stop' }) },
+  { id: 'shutdown',    label: '关闭装置',    dangerous: true,  build: () => ({ cmd: 'dock' }) },
+  /* 以下三项新固件未接通：按钮置灰，点了只发 stats 并提示 */
+  { id: 'reidentify',  label: '重新识别',    dangerous: false, build: () => ({ cmd: 'stats' }), unsupported: true },
+  { id: 'save_map',    label: '保存元件地图', dangerous: false, build: () => ({ cmd: 'stats' }), unsupported: true },
+  { id: 'confirm',     label: '确认',        dangerous: false, build: () => ({ cmd: 'stats' }), unsupported: true },
+];
+
+
+/** 13 条语音命令词（§3.4 / §6），按钮与 sim 注入共用 */
+const VOICE_COMMANDS = [
+  { id: 1,  text: '闭合继电器',     dangerous: true,  cmd: 'arm' },
+  { id: 2,  text: '断开继电器',     dangerous: false, cmd: 'disarm' },
+  { id: 3,  text: '关闭移动',       dangerous: false, cmd: 'motor_off' },
+  { id: 4,  text: '启动移动',       dangerous: false, cmd: 'motor_on' },
+  { id: 5,  text: '关闭装置',       dangerous: true,  cmd: 'shutdown' },
+  { id: 6,  text: '前进',           dangerous: false, cmd: 'move' },
+  { id: 7,  text: '后退',           dangerous: false, cmd: 'move' },
+  { id: 8,  text: '左转',           dangerous: false, cmd: 'move' },
+  { id: 9,  text: '右转',           dangerous: false, cmd: 'move' },
+  { id: 10, text: '停止',           dangerous: false, cmd: 'stop' },
+  { id: 11, text: '重新识别电路板', dangerous: false, cmd: 'reidentify' },
+  { id: 12, text: '保存元件地图',   dangerous: false, cmd: 'save_map' },
+  { id: 13, text: '确认',           dangerous: false, cmd: 'confirm' },
+];
+
+/** 9 个主状态（§11.1 status.state） */
+const STATES = ['IDLE', 'MOVE', 'DOCK', 'RECOG', 'WAIT_ARM', 'MONITOR', 'ALARM', 'CUTOFF', 'SHUTDOWN'];
+const STATE_ID = { IDLE: 0, MOVE: 1, DOCK: 2, RECOG: 3, WAIT_ARM: 4, MONITOR: 5, ALARM: 6, CUTOFF: 7, SHUTDOWN: 8 };
+
+/** 阈值默认值（§6，NVS 可调） */
+const DEFAULT_THRESHOLDS = { thr_warn: 70, thr_cut: 90, warn_duration_ms: 3000, cut_frames: 2 };
+
+/* ===================================================================== */
+/* 2. 请求/应答状态机（seq + ack，§11.6 语义在网页侧的镜像）              */
+/* ===================================================================== */
+class RequestTracker {
+  constructor(opts = {}) {
+    this.timeoutMs = opts.timeoutMs || 3000;
+    this.maxRetry = opts.maxRetry || 3;
+    this.pending = new Map(); // seq -> {cmd, resolve, reject, timer, attempts}
+    this.seq = 0;
+    this.onLog = opts.onLog || (() => {});
+  }
+
+  nextSeq() {
+    this.seq = (this.seq % 255) + 1; // 1..255 循环（与 §11.1 seq u8 一致）
+    return this.seq;
+  }
+
+  /** 发起一次请求，返回 Promise（收到 ack 或超时） */
+  track(cmd, payload, sendFn) {
+    const seq = this.nextSeq();
+    return new Promise((resolve, reject) => {
+      const entry = { cmd, payload, resolve, reject, attempts: 0 };
+      this.pending.set(seq, entry);
+      const fire = () => {
+        entry.attempts++;
+        this.onLog('info', `→ ${cmd} seq=${seq} attempt=${entry.attempts}`);
+        try {
+          sendFn({ cmd, seq, ...(payload || {}) });
+        } catch (e) {
+          this.pending.delete(seq);
+          reject(e);
+          return;
+        }
+        entry.timer = setTimeout(() => {
+          if (entry.attempts < this.maxRetry) {
+            this.onLog('warn', `↻ ${cmd} seq=${seq} 超时，重发 (${entry.attempts}/${this.maxRetry})`);
+            fire();
+          } else {
+            this.pending.delete(seq);
+            this.onLog('error', `✗ ${cmd} seq=${seq} 重试耗尽`);
+            reject(new Error(`ack timeout: ${cmd} seq=${seq}`));
+          }
+        }, this.timeoutMs);
+      };
+      fire();
+    });
+  }
+
+  /** 收到 ack：{ack_cmd, seq, ok} */
+  onAck(msg) {
+    const seq = msg.seq;
+    if (seq === undefined) return false;
+    const entry = this.pending.get(seq);
+    if (!entry) return false;
+    clearTimeout(entry.timer);
+    this.pending.delete(seq);
+    if (msg.ok === false || msg.ok === 0) {
+      this.onLog('error', `✗ ${entry.cmd} seq=${seq} ack ok=false`);
+      entry.reject(new Error(`ack failure: ${entry.cmd}`));
+    } else {
+      this.onLog('ok', `✓ ${entry.cmd} seq=${seq} ack`);
+      entry.resolve(msg);
+    }
+    return true;
+  }
+
+  clearAll(reason) {
+    for (const [seq, e] of this.pending) {
+      clearTimeout(e.timer);
+      e.reject(new Error(reason || 'disconnected'));
+    }
+    this.pending.clear();
+  }
+}
+
+/* ===================================================================== */
+/* 3. 传输适配层（三选一）                                                */
+/* ===================================================================== */
+class TransportBase {
+  constructor() { this.listeners = {}; this.connected = false; }
+  on(evt, fn) { (this.listeners[evt] ||= []).push(fn); return this; }
+  emit(evt, data) { (this.listeners[evt] || []).forEach((f) => { try { f(data); } catch (e) { console.error(e); } }); }
+  isConnected() { return this.connected; }
+}
+
+/** WebSocket 传输（默认，WiFi 局域网） */
+class WebSocketTransport extends TransportBase {
+  constructor(url, authKey) {
+    super();
+    this.url = url;
+    this.authKey = authKey || '';
+    this.ws = null;
+    this.retry = 0;
+  }
+  connect() {
+    return new Promise((resolve, reject) => {
+      let ws;
+      try { ws = new WebSocket(this.url); } catch (e) { reject(e); return; }
+      this.ws = ws;
+      try { ws.binaryType = 'arraybuffer'; } catch (e) { }
+      ws.onopen = () => {
+        this.connected = true;
+        this.retry = 0;
+        this.emit('open');
+        this.send({ auth: this.authKey });
+        resolve();
+      };
+      ws.onmessage = (ev) => {
+        /*
+         * 提示词16 §8.3-1：同一条连接会同时吐文本日志与二进制帧。
+         * 二进制帧（ArrayBuffer/Blob）不走 JSON 解析，改用 'binary' 事件分流；
+         * 既有 JSON 路径保持不变（§8.8「protocol.js 只加不改」）。
+         */
+        if (typeof ev.data !== 'string') {
+          if (ev.data instanceof ArrayBuffer) {
+            this.emit('binary', new Uint8Array(ev.data));
+          } else if (typeof Blob !== 'undefined' && ev.data instanceof Blob) {
+            ev.data.arrayBuffer().then((ab) => this.emit('binary', new Uint8Array(ab)));
+          }
+          return;
+        }
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        this.emit('message', msg);
+      };
+      ws.onerror = (e) => { this.emit('error', e); };
+      ws.onclose = () => {
+        const was = this.connected;
+        this.connected = false;
+        if (was) this.emit('close');
+        // 自动重连（指数退避，上限 5 s）
+        const delay = Math.min(5000, 500 * Math.pow(2, this.retry++));
+        this.emit('reconnecting', { delay, attempt: this.retry });
+        setTimeout(() => { if (!this.connected) this.connect().catch(() => {}); }, delay);
+      };
+    });
+  }
+  send(obj) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(obj)); }
+  disconnect() { if (this.ws) { this.ws.onclose = null; this.ws.close(); this.connected = false; } }
+}
+
+/** WebSerial 传输（USB CDC，直接连 S31） */
+class WebSerialTransport extends TransportBase {
+  constructor(authKey) { super(); this.authKey = authKey || ''; this.port = null; this.reader = null; }
+  async connect() {
+    if (!('serial' in navigator)) throw new Error('此浏览器不支持 WebSerial（需 Chrome/Edge）');
+    this.port = await navigator.serial.requestPort();
+    await this.port.open({ baudRate: 115200 });
+    this.connected = true;
+    this.emit('open');
+    this._readLoop();
+    return true;
+  }
+  async _readLoop() {
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (this.port && this.port.readable) {
+      try {
+        this.reader = this.port.readable.getReader();
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          // 行协议：每行一条 JSON 或日志
+          let idx;
+          while ((idx = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, idx).trim();
+            buf = buf.slice(idx + 1);
+            if (!line) continue;
+            if (line.startsWith('{')) {
+              try { this.emit('message', JSON.parse(line)); } catch (e) { /* 非 JSON 行 */ }
+            } else {
+              this.emit('logline', line);
+            }
+          }
+        }
+      } catch (e) {
+        this.emit('error', e);
+        break;
+      } finally {
+        if (this.reader) { this.reader.releaseLock(); this.reader = null; }
+      }
+    }
+  }
+  async send(obj) {
+    if (!this.port || !this.port.writable) return;
+    const writer = this.port.writable.getWriter();
+    await writer.write(new TextEncoder().encode(JSON.stringify(obj) + '\n'));
+    writer.releaseLock();
+  }
+  async disconnect() {
+    this.connected = false;
+    try { if (this.reader) await this.reader.cancel(); } catch (e) {}
+    try { if (this.port) await this.port.close(); } catch (e) {}
+    this.port = null;
+  }
+}
+
+/** Web Bluetooth 传输（GATT，UUID 固定） */
+class BleTransport extends TransportBase {
+  constructor(authKey) { super(); this.authKey = authKey || ''; this.device = null; this.char = null; }
+  async connect() {
+    if (!navigator.bluetooth) throw new Error('此浏览器不支持 Web Bluetooth');
+    this.device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'ThermalGuard' }],
+      optionalServices: [PROTOCOL.BLE_SERVICE],
+    });
+    const server = await this.device.gatt.connect();
+    const service = await server.getPrimaryService(PROTOCOL.BLE_SERVICE);
+    this.char = await service.getCharacteristic(PROTOCOL.BLE_CHAR);
+    await this.char.startNotifications();
+    this.char.addEventListener('characteristicvaluechanged', (ev) => {
+      const text = new TextDecoder().decode(ev.target.value);
+      try { this.emit('message', JSON.parse(text)); } catch (e) {}
+    });
+    this.connected = true;
+    this.emit('open');
+    return true;
+  }
+  async send(obj) {
+    if (!this.char) return;
+    await this.char.writeValue(new TextEncoder().encode(JSON.stringify(obj)));
+  }
+  async disconnect() { if (this.device && this.device.gatt.connected) this.device.gatt.disconnect(); this.connected = false; }
+}
+
+/* ===================================================================== */
+/* 4. 设备客户端（协议逻辑，不含 UI；供 13 网页与 11 小程序复用）           */
+/* ===================================================================== */
+class DeviceClient {
+  constructor(opts = {}) {
+    this.transport = null;
+    this.tracker = new RequestTracker({
+      timeoutMs: opts.timeoutMs,
+      onLog: (lvl, m) => this.emit('log', { tag: 'proto', level: lvl, text: m }),
+    });
+    this.handlers = {};
+    this.state = { state: 'IDLE', t_max: 0, t_min: 0, relay: 0, motor_pwr: 0, locked: 0, station: 0, ip: '', rssi: 0, frames: 0, fps_x10: 0, ffc_ok: 0 };
+    this.thresholds = { ...DEFAULT_THRESHOLDS };
+    this.thermal = { ok: 0, ffc_ok: 0, fps_x10: 0, reason: '' };
+    this.pendingConfirm = null; // 高危命令待确认
+    /* 新固件协议：等待响应的命令表 cmd -> resolve 回调 */
+    this._newReplies = new Map();
+    this._statsTimer = null;
+  }
+
+  on(evt, fn) { (this.handlers[evt] ||= []).push(fn); return this; }
+  emit(evt, data) { (this.handlers[evt] || []).forEach((f) => { try { f(data); } catch (e) { console.error(e); } }); }
+
+  async connect(kind, opts = {}) {
+    this.disconnect();
+    const auth = opts.authKey || '';
+    if (kind === 'websocket') this.transport = new WebSocketTransport(opts.url || 'ws://192.168.4.1/ws', auth);
+    else if (kind === 'webserial') this.transport = new WebSerialTransport(auth);
+    else if (kind === 'ble') this.transport = new BleTransport(auth);
+    else throw new Error('unknown transport: ' + kind);
+
+    this.transport.on('message', (m) => this._onMessage(m));
+    this.transport.on('logline', (l) => this.emit('log', { tag: 'serial', level: 'info', text: l }));
+    /* 提示词16 §8：二进制帧分流（通过 'binary' 事件交给 frames.js） */
+    this.transport.on('binary', (u8) => this.emit('binary', u8));
+    this.transport.on('open', () => { this.emit('connected', { kind }); this._onConnected(); });
+    this.transport.on('close', () => {
+      this.tracker.clearAll('disconnected');
+      this.stopStatsPoll();
+      this.emit('disconnected', {});
+    });
+    this.transport.on('reconnecting', (r) => this.emit('reconnecting', r));
+    await this.transport.connect();
+  }
+
+  disconnect() {
+    this.stopStatsPoll();
+    if (this.transport) { try { this.transport.disconnect(); } catch (e) {} this.transport = null; }
+  }
+
+  /**
+   * 连上后的初始化（2026-12-10 改，提示词 18 §6）
+   *
+   * 旧：发 thermal_init → thermal_calib → get_thermal_cfg（3 条旧命令，新固件不认）
+   * 新：只发 {"cmd":"stats"} 并每 2 秒轮询；热像状态从 stats 里取
+   */
+  async _onConnected() {
+    this.emit('log', { tag: 'proto', level: 'info', text: '已连接，开始轮询 stats（每 2 秒）…' });
+    try {
+      const s = await this.stats();
+      if (s) {
+        this.emit('log', {
+          tag: 'proto', level: 'ok',
+          text: 'stats ok  t_max=' + s.t_max + '℃  frames=' + s.frames + '  ffc=' + s.ffc,
+        });
+      } else {
+        this.emit('log', {
+          tag: 'proto', level: 'warn',
+          text: 'stats 无响应（3 s 超时）：检查设备是否为新固件、地址是否正确',
+        });
+      }
+    } catch (e) {
+      this.emit('log', { tag: 'proto', level: 'warn', text: 'stats 失败：' + e.message });
+    }
+    this.startStatsPoll(2000);
+  }
+
+  /** 通用请求（自动 seq + ack + 重试） */
+  call(cmd, args = {}) {
+    if (!this.transport || !this.transport.isConnected()) {
+      return Promise.reject(new Error('未连接设备'));
+    }
+    return this.tracker.track(cmd, args, (msg) => this.transport.send(msg));
+  }
+
+  /**
+   * 请求并等返回数据（设备侧数据经事件推送，ack 只表示命令被接受）。
+   * 例：get_log 的数据在 {logs:[...]} 推送里；export_cfg 在 {cfg:{...}} 里。
+   * @param cmd  命令名
+   * @param key  等待的推送字段名（'logs' / 'cfg' / 'thermal'）
+   * @param args 参数
+   * @param timeoutMs 等待数据超时（默认 2 s）
+   */
+  callAndWait(cmd, key, args = {}, timeoutMs = 2000) {
+    const data = new Promise((resolve, reject) => {
+      const t = setTimeout(() => { off(); reject(new Error('no ' + key + ' data for ' + cmd)); }, timeoutMs);
+      const handler = (d) => { clearTimeout(t); off(); resolve(d); };
+      const off = () => {
+        const arr = this.handlers[key === 'logs' ? 'logs' : key === 'cfg' ? 'cfg' : 'thermalcfg'] || [];
+        const i = arr.indexOf(handler);
+        if (i >= 0) arr.splice(i, 1);
+      };
+      // 按推送字段映射到事件名
+      const evtName = key === 'logs' ? 'logs' : key === 'cfg' ? 'cfg' : 'thermalcfg';
+      this.on(evtName, handler);
+    });
+    this.call(cmd, args).catch((e) => { /* ack 失败由 data 超时兜底 */ });
+    return data;
+  }
+
+  /**
+   * 语音命令等效按钮（13 条）
+   * 高危命令（闭合继电器/关闭装置）走二次确认（§3.4 / §7.17）
+   */
+  async voiceCommand(id) {
+    const vc = VOICE_COMMANDS.find((c) => c.id === id);
+    if (!vc) throw new Error('unknown voice cmd id: ' + id);
+    if (vc.dangerous) {
+      this.pendingConfirm = { id: vc.id, cmd: vc.cmd, text: vc.text };
+      this.emit('needconfirm', this.pendingConfirm);
+      return { needsConfirm: true, ...this.pendingConfirm };
+    }
+    if (vc.cmd === 'confirm') {
+      return this.call('get_thermal_cfg'); // 确认无高危上下文时的回退
+    }
+    return this.call(vc.cmd, vc.id === 6 ? { dir: 'forward' } : vc.id === 7 ? { dir: 'backward' } : vc.id === 8 ? { dir: 'left' } : vc.id === 9 ? { dir: 'right' } : {});
+  }
+
+  /** 高危命令确认（用户点"确认"） */
+  async confirmDangerous() {
+    if (!this.pendingConfirm) throw new Error('无待确认命令');
+    const p = this.pendingConfirm;
+    this.pendingConfirm = null;
+    this.emit('confirmdone', p);
+    return this.call(p.cmd, { confirmed: true });
+  }
+
+  cancelDangerous() {
+    const p = this.pendingConfirm;
+    this.pendingConfirm = null;
+    this.emit('confirmcancel', p || {});
+    return p;
+  }
+
+  /** FFC 校准（§3.2 仅 WAIT_ARM 允许；其他状态设备会拒绝并提示） */
+  async thermalCalib() {
+    if (this.state.state !== 'WAIT_ARM') {
+      this.emit('log', { tag: 'proto', level: 'warn', text: '请在待机态校准（当前 ' + this.state.state + '）' });
+      throw new Error('请在待机态校准');
+    }
+    return this.call('thermal_calib');
+  }
+
+  async getLog() { return this.callAndWait('get_log', 'logs'); }
+  async setThreshold(k, v) { return this.call('set_threshold', { key: k, value: v }); }
+  async setCmdword(id, text) { return this.call('set_cmdword', { id, text }); }
+  async configWifi(ssid, pass) { return this.call('config_wifi', { ssid, pass }); }
+  async exportCfg() { return this.callAndWait('export_cfg', 'cfg'); }
+  async importCfg(cfg) { return this.call('import_cfg', cfg); }
+
+  /* ================================================================= */
+  /* 新固件协议通道（2026-12-10，提示词 18 §4）                          */
+  /*                                                                    */
+  /* 与旧 call() 的根本区别：                                            */
+  /*   · 不发 seq、不进 RequestTracker、不等 ack                         */
+  /*   · 直接 transport.send(json)，然后按超时收一个响应就算完            */
+  /*   · 设备回 {"ok":true} / {"ok":false} / {"stats":{...}}             */
+  /* ================================================================= */
+
+  /**
+   * 直发一条新固件命令（不等 ack，不重试）
+   * @param {object} obj 完整 JSON，如 {cmd:'relay',arg:0}
+   * @returns {Promise<object|null>} 若 300ms 内收到对应响应则返回，否则 null
+   */
+  sendNew(obj) {
+    if (!this.transport || !this.transport.isConnected()) {
+      return Promise.reject(new Error('未连接设备'));
+    }
+    const cmd = obj && obj.cmd;
+    this.emit('log', { tag: 'proto', level: 'info', text: '→ ' + JSON.stringify(obj) });
+
+    /* 记录本次期望响应，_onMessage 收到后立即 resolve */
+    const p = new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this._newReplies.delete(cmd);
+        resolve(null);
+      }, 3000);
+      this._newReplies.set(cmd, (m) => {
+        clearTimeout(timer);
+        this._newReplies.delete(cmd);
+        resolve(m);
+      });
+    });
+    try {
+      this.transport.send(obj);
+    } catch (e) {
+      this._newReplies.delete(cmd);
+      return Promise.reject(e);
+    }
+    return p;
+  }
+
+  /** 查状态（新固件唯一的状态来源） */
+  async stats() {
+    const r = await this.sendNew({ cmd: 'stats' });
+    if (r && r.stats) {
+      this._applyStats(r.stats);
+      return r.stats;
+    }
+    return null;
+  }
+
+  /** 把 {"stats":{...}} 映射到内部 state（状态栏/热像面板用） */
+  _applyStats(s) {
+    if (!s) return;
+    this.state = {
+      ...this.state,
+      t_max: typeof s.t_max === 'number' ? s.t_max : this.state.t_max,
+      t_min: typeof s.t_min === 'number' ? s.t_min : this.state.t_min,
+      frames: typeof s.frames === 'number' ? s.frames : this.state.frames,
+      fps_x10: Math.round((s.fps || 0) * 10),
+      ffc_ok: s.ffc === 1 || s.ffc === true ? 1 : 0,
+      ip: s.ip || this.state.ip,
+      rssi: typeof s.rssi === 'number' ? s.rssi : this.state.rssi,
+    };
+    /* state 字段：新固件 stats 不带状态机名字，保持上一个已知值 */
+    this.emit('state', this.state);
+  }
+
+  /** 切换画面源 */
+  async view(src) { return this.sendNew({ cmd: 'view', src: src || 'thermal' }); }
+
+  /** 解除报警锁定 */
+  async unlock() { return this.sendNew({ cmd: 'unlock' }); }
+
+  /** 改 WiFi（设备会重启） */
+  async wifi(ssid, pass) { return this.sendNew({ cmd: 'wifi', ssid, pass }); }
+
+  /** 改阈值（立即生效） */
+  async thresholds(warn, cut) { return this.sendNew({ cmd: 'thr', warn, cut }); }
+
+  /** 配语音 Key（重启生效） */
+  async apikey(key, voice) { return this.sendNew({ cmd: 'apikey', key, voice: voice || 'stella' }); }
+
+  /** 听一句语音指令 */
+  async voice() { return this.sendNew({ cmd: 'voice' }); }
+
+  /** 麦克风自检（不联网） */
+  async micTest() { return this.sendNew({ cmd: 'mic' }); }
+
+  /** 按 13 个快捷按钮的 id 下发（高危走二次确认） */
+  async pressButton(btnId) {
+    const b = NEW_FW_BUTTONS.find((x) => x.id === btnId);
+    if (!b) throw new Error('unknown button: ' + btnId);
+    if (b.unsupported) {
+      this.emit('log', {
+        tag: 'proto', level: 'warn',
+        text: b.label + '：新固件未接通该功能（按钮已置灰，改发 stats）',
+      });
+    }
+    if (b.dangerous) {
+      this.pendingConfirm = { id: b.id, label: b.label, json: b.build() };
+      this.emit('needconfirm', this.pendingConfirm);
+      return { needsConfirm: true, ...this.pendingConfirm };
+    }
+    return this.sendNew(b.build());
+  }
+
+  /** 高危按钮确认 */
+  async confirmNew() {
+    if (!this.pendingConfirm || !this.pendingConfirm.json) throw new Error('无待确认命令');
+    const p = this.pendingConfirm;
+    this.pendingConfirm = null;
+    this.emit('confirmdone', p);
+    return this.sendNew(p.json);
+  }
+
+  /** 启动 / 停止 2 秒轮询 stats */
+  startStatsPoll(intervalMs = 2000) {
+    this.stopStatsPoll();
+    this._statsTimer = setInterval(() => {
+      this.stats().catch(() => {});
+    }, intervalMs);
+  }
+
+  stopStatsPoll() {
+    if (this._statsTimer) {
+      clearInterval(this._statsTimer);
+      this._statsTimer = null;
+    }
+  }
+
+  /** 收到设备消息 */
+  _onMessage(m) {
+    /* 新固件响应优先：{"ok":...} 或 {"stats":{...}} */
+    if (m && (m.ok !== undefined || m.stats !== undefined)) {
+      const cmd = m.cmd /* 设备暂未回带 cmd，按顺序匹配 */;
+      /* 依次尝试匹配挂起的命令：stats 优先，其余按插入顺序 */
+      const tryKeys = [];
+      if (m.stats !== undefined && this._newReplies.has('stats')) tryKeys.push('stats');
+      for (const k of this._newReplies.keys()) {
+        if (!tryKeys.includes(k)) tryKeys.push(k);
+      }
+      const key = cmd && this._newReplies.has(cmd) ? cmd : tryKeys[0];
+      const cb = key ? this._newReplies.get(key) : null;
+      if (cb) { cb(m); }
+      if (m.stats) { this._applyStats(m.stats); this.emit('stats', m.stats); }
+      this.emit('newreply', m);
+      return;
+    }
+
+    // ack 优先（旧固件，仅保留兼容）
+    if (m.ack_cmd !== undefined || m.seq !== undefined) {
+      if (this.tracker.onAck(m)) { this.emit('ack', m); return; }
+    }
+    if (m.evt) {
+      this.emit('event', m);
+      if (m.evt === 'alarm') this.emit('alarm', m);
+      if (m.evt === 'cutoff') this.emit('cutoff', m);
+      if (m.evt === 'dock') this.emit('dock', m);
+      if (m.evt === 'reset') this.emit('reset', m);
+      if (m.evt === 'calib') this.emit('calib', m);
+      return;
+    }
+    if (m.status) {
+      this.state = { ...this.state, ...m.status };
+      if (typeof m.status.state === 'number') this.state.state = STATES[m.status.state] || String(m.status.state);
+      this.emit('state', this.state);
+      return;
+    }
+    if (m.thermal) { this.thermal = { ...this.thermal, ...m.thermal }; this.emit('thermalcfg', this.thermal); return; }
+    if (m.heatmap) { this.emit('heatmap', m.heatmap); return; }
+    if (m.logs) { this.emit('logs', m.logs); return; }
+    if (m.cfg) { this.emit('cfg', m.cfg); return; }
+    this.emit('message', m);
+  }
+}
+
+/* ===================================================================== */
+/* 5. 常量与导出（浏览器 + Node 双端）                                    */
+/* ===================================================================== */
+const PROTOCOL = {
+  BLE_SERVICE: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+  BLE_CHAR: '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
+  JSON_CMDS, JSON_EVTS, VOICE_COMMANDS, STATES, STATE_ID, DEFAULT_THRESHOLDS,
+  NEW_FW_CMDS, NEW_FW_BUTTONS,
+};
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { DeviceClient, RequestTracker, WebSocketTransport, PROTOCOL,
+                     JSON_CMDS, JSON_EVTS, VOICE_COMMANDS, STATES, STATE_ID, DEFAULT_THRESHOLDS,
+                     NEW_FW_CMDS, NEW_FW_BUTTONS };
+} else {
+  window.PROTOCOL = PROTOCOL;
+  window.DeviceClient = DeviceClient;
+  window.RequestTracker = RequestTracker;
+}
+
+</script>
+<script>/* ===== frames.js ===== */
+/**
+ * @file frames.js
+ * @brief 提示词 16 §8 检验网站 —— 二进制帧分流 / 拼帧 / CRC 校验（纯逻辑，无 DOM）
+ *
+ * 契约来源：§11.1 / 00-shared/include/link_proto.h（唯一源，不得新造）
+ *
+ * 【帧格式】
+ *   A5 5A | type u8 | len u16LE | payload | CRC16 高位在前
+ *   CRC16-CCITT poly 0x1021 init 0xFFFF，覆盖 type + len + payload
+ *   帧头 5 B，开销 7 B（含 CRC 2 B），payload 上限 40000 B
+ *
+ * 【帧类型与载荷】
+ *   0x01 热像帧   80×60 RGB565 = 9600 B   15 fps
+ *   0x02 状态帧   8 B（state/t_max(float)/station/relay/motor_pwr）
+ *   0x03 命令帧   4 B（cmd/arg/seq）
+ *   0x04 应答帧   3 B（ack_type/seq/ok）
+ *   0x05 可见光   160×120 RGB565 = 38400 B
+ *
+ * 【本模块职责（§8.3-1/2）】
+ *   1. 同一个 reader 会同时吐文本日志与二进制帧 → 必须扫描帧头分流
+ *   2. 流式拼帧：一次 read 可能是半帧、也可能多帧粘连 → 跨 chunk 拼接
+ *   3. 超长帧/超时半帧丢弃并计数，绝不卡死
+ *   4. 不通过的字节退回按 \n 切行当日志
+ *
+ * 【零 DOM 依赖】可在浏览器与 Node 下运行（供 selftest.js 与二期小程序复用）
+ */
+'use strict';
+
+/* ===================================================================== */
+/* 1. 契约常量（与 link_proto.h 一一对应）                                 */
+/* ===================================================================== */
+const LINK = {
+  MAGIC0: 0xA5,
+  MAGIC1: 0x5A,
+  HEADER_BYTES: 5,          // magic(2) + type(1) + len(2)
+  CRC_BYTES: 2,
+  OVERHEAD_BYTES: 7,        // header + CRC
+  CRC16_POLY: 0x1021,
+  CRC16_INIT: 0xFFFF,
+  MAX_PAYLOAD: 40000,
+  TYPE_THERMAL: 0x01,
+  TYPE_STATUS: 0x02,
+  TYPE_CMD: 0x03,
+  TYPE_ACK: 0x04,
+  TYPE_VISIBLE: 0x05,
+  THERMAL_PIXELS: 80 * 60,      // 4800
+  THERMAL_BYTES: 9600,
+  VISIBLE_PIXELS: 160 * 120,    // 19200
+  VISIBLE_BYTES: 38400,
+  STATUS_BYTES: 8,
+  CMD_BYTES: 4,
+  ACK_BYTES: 3,
+};
+
+/** cmd 1–12（§11.1，不得发明） */
+const CMD_NAMES = {
+  1: 'MOVE', 2: 'DOCK', 3: 'RESET_ACK',
+  4: 'FORWARD', 5: 'BACKWARD', 6: 'TURN_LEFT', 7: 'TURN_RIGHT',
+  8: 'STOP', 9: 'SPEED', 10: 'KEY_SHORT', 11: 'KEY_LONG', 12: 'ESTOP',
+};
+
+function cmdName(c) {
+  return CMD_NAMES[c] || ('UNKNOWN_' + c);
+}
+
+/* ===================================================================== */
+/* 2. CRC16-CCITT（与 00-shared/src/link_proto.c 同算法）                  */
+/* ===================================================================== */
+/**
+ * 计算 CRC16-CCITT
+ * @param {Uint8Array} data
+ * @param {number} [crc] 初值，默认 LINK.CRC16_INIT
+ * @returns {number} 16 位 CRC
+ */
+function crc16(data, crc) {
+  let c = (crc === undefined) ? LINK.CRC16_INIT : crc;
+  for (let i = 0; i < data.length; i++) {
+    c ^= (data[i] & 0xFF) << 8;
+    for (let b = 0; b < 8; b++) {
+      c = (c & 0x8000) ? (((c << 1) ^ LINK.CRC16_POLY) & 0xFFFF) : ((c << 1) & 0xFFFF);
+    }
+  }
+  return c & 0xFFFF;
+}
+
+/* ===================================================================== */
+/* 3. 打包（用于命令下发与自测）                                          */
+/* ===================================================================== */
+/**
+ * 打包一帧
+ * @param {number} type
+ * @param {Uint8Array|number[]} payload
+ * @returns {Uint8Array}
+ */
+function packFrame(type, payload) {
+  const plen = payload ? payload.length : 0;
+  if (plen > LINK.MAX_PAYLOAD) {
+    throw new Error('payload too large: ' + plen);
+  }
+  const out = new Uint8Array(LINK.OVERHEAD_BYTES + plen);
+  out[0] = LINK.MAGIC0;
+  out[1] = LINK.MAGIC1;
+  out[2] = type & 0xFF;
+  out[3] = plen & 0xFF;
+  out[4] = (plen >> 8) & 0xFF;
+  for (let i = 0; i < plen; i++) {
+    out[LINK.HEADER_BYTES + i] = payload[i] & 0xFF;
+  }
+  // CRC 覆盖 type + len + payload = out[2 .. HEADER+plen-1]
+  const crc = crc16(out.subarray(2, LINK.HEADER_BYTES + plen));
+  out[LINK.HEADER_BYTES + plen] = (crc >> 8) & 0xFF;
+  out[LINK.HEADER_BYTES + plen + 1] = crc & 0xFF;
+  return out;
+}
+
+/* ===================================================================== */
+/* 4. 载荷编解码（§11.1）                                                 */
+/* ===================================================================== */
+/** 命令帧 4 B：cmd(u8) arg(i16 LE) seq(u8) */
+function packCmd(cmd, arg, seq) {
+  const p = new Uint8Array(LINK.CMD_BYTES);
+  p[0] = cmd & 0xFF;
+  p[1] = arg & 0xFF;
+  p[2] = (arg >> 8) & 0xFF;
+  p[3] = seq & 0xFF;
+  return packFrame(LINK.TYPE_CMD, p);
+}
+
+function decodeCmd(payload) {
+  return {
+    cmd: payload[0],
+    arg: (payload[1] | (payload[2] << 8)) << 16 >> 16,   // 符号扩展
+    seq: payload[3],
+    cmdName: cmdName(payload[0]),
+  };
+}
+
+/** 应答帧 3 B：ack_type(u8) seq(u8) ok(u8) */
+function decodeAck(payload) {
+  return { ackType: payload[0], seq: payload[1], ok: payload[2] };
+}
+
+/** 状态帧 8 B：state(u8) t_max(float LE) station(u8) relay(u8) motor_pwr(u8) */
+function decodeStatus(payload) {
+  const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  return {
+    state: payload[0],
+    tMax: dv.getFloat32(1, true),
+    station: payload[5],
+    relay: payload[6],
+    motorPwr: payload[7],
+  };
+}
+
+/** 热像/可见光帧：RGB565 小端 → Uint16Array */
+function decodeRgb565(payload) {
+  const n = payload.length >> 1;
+  const out = new Uint16Array(n);
+  for (let i = 0; i < n; i++) {
+    out[i] = payload[i * 2] | (payload[i * 2 + 1] << 8);   // 小端
+  }
+  return out;
+}
+
+/* ===================================================================== */
+/* 5. 流式解析器（环形缓冲 + 帧头扫描）                                    */
+/* ===================================================================== */
+class FrameReader {
+  /**
+   * @param {object} [opts]
+   * @param {number} [opts.maxBuffer] 缓冲上限，超限强制丢弃
+   * @param {number} [opts.partialTimeoutMs] 半帧最长等待，超时丢弃
+   * @param {function} [opts.onFrame] 收到完整帧回调
+   * @param {function} [opts.onLogLine] 非帧字节按 \n 切成日志行时回调
+   */
+  constructor(opts) {
+    opts = opts || {};
+    this.buf = new Uint8Array(opts.maxBuffer || (LINK.OVERHEAD_BYTES + LINK.MAX_PAYLOAD));
+    this.len = 0;
+    this.partialSince = 0;
+    this.partialTimeoutMs = opts.partialTimeoutMs || 3000;
+    this.onFrame = opts.onFrame || function () {};
+    this.onLogLine = opts.onLogLine || function () {};
+
+    /* 统计（§8.3-4：页面要显示 fps / 丢帧 / CRC 错） */
+    this.stats = {
+      frames: 0,
+      thermal: 0,
+      visible: 0,
+      status: 0,
+      cmd: 0,
+      ack: 0,
+      crcErrors: 0,
+      badLen: 0,
+      badType: 0,
+      droppedBytes: 0,
+      partialTimeouts: 0,
+      logLines: 0,
+    };
+    this._logBytes = [];
+  }
+
+  /** 当前缓冲占用（字节） */
+  pending() {
+    return this.len;
+  }
+
+  /** 重置缓冲（断线时调用） */
+  reset() {
+    this.len = 0;
+    this.partialSince = 0;
+    this._logBytes = [];
+  }
+
+  /**
+   * 喂入数据（§8.3-1/2 的核心）
+   * @param {Uint8Array} chunk
+   * @param {number} [nowMs]
+   */
+  feed(chunk, nowMs) {
+    const now = (nowMs === undefined) ? Date.now() : nowMs;
+
+    if (!chunk || chunk.length === 0) {
+      return;
+    }
+
+    /*
+     * 【健壮性修复 2026-12-08】单次 chunk 可能比内部缓冲还大。
+     *
+     * 原实现直接 this.buf.set(chunk, this.len)：当 chunk.length > buf.length 时，
+     * Uint8Array.set 抛 RangeError: offset is out of bounds，整个 reader 崩溃。
+     * 实测：从真实串口一次读 60 KB（含多个热像帧 + 日志）时必现。
+     *
+     * 现在：把大块切成不超过缓冲长度的片段依次处理，
+     *       既保证不越界，也保证每一片都能被正常解析。
+     */
+    const cap = this.buf.length;
+    if (chunk.length > cap) {
+      for (let off = 0; off < chunk.length; off += cap) {
+        const piece = chunk.subarray(off, Math.min(off + cap, chunk.length));
+        this.feed(piece, now);
+      }
+      return;
+    }
+
+    /* 半帧超时检查：超时则整段丢弃，避免卡死（§8.3-2） */
+    if (this.len > 0 && this.partialSince && (now - this.partialSince) > this.partialTimeoutMs) {
+      this.stats.partialTimeouts++;
+      this.stats.droppedBytes += this.len;
+      this.len = 0;
+    }
+
+    /* 追加到缓冲 */
+    if (this.len + chunk.length > this.buf.length) {
+      /* 缓冲不够：先尝试解析，仍不够则丢弃最老数据 */
+      this._parse(now);
+      if (this.len + chunk.length > this.buf.length) {
+        this.stats.droppedBytes += this.len;
+        this.len = 0;
+      }
+    }
+    this.buf.set(chunk, this.len);
+    this.len += chunk.length;
+    if (this.partialSince === 0) {
+      this.partialSince = now;
+    }
+
+    this._parse(now);
+  }
+
+  _consume(n) {
+    if (n >= this.len) {
+      this.len = 0;
+      this.partialSince = 0;
+      return;
+    }
+    this.buf.copyWithin(0, n, this.len);
+    this.len -= n;
+  }
+
+  /**
+   * 把 [0, n) 当作文本日志行切分输出
+   * @param {number} n 待处理字节数
+   */
+  _flushAsLog(n) {
+    if (n <= 0) {
+      return;
+    }
+    let start = 0;
+    for (let i = 0; i < n; i++) {
+      if (this.buf[i] === 0x0A) {
+        const slice = this.buf.subarray(start, i);
+        if (slice.length) {
+          this._emitLog(slice);
+        }
+        start = i + 1;
+      }
+    }
+    /* 剩余无换行的部分：整段作为一条日志输出（不留在缓冲里，
+     * 否则会与后续二进制帧混在一起，导致日志行丢失） */
+    if (start < n) {
+      const rest = this.buf.subarray(start, n);
+      if (rest.length) {
+        this._emitLog(rest);
+      }
+    }
+    this._consume(n);
+  }
+
+  _emitLog(bytes) {
+    this._logBytes.push(bytes);
+    const total = this._logBytes.reduce((a, b) => a + b.length, 0);
+    if (total > 8192) {
+      this._logBytes = [];   // 防止日志无限增长
+      return;
+    }
+    try {
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes).trim();
+      if (text) {
+        this.stats.logLines++;
+        this.onLogLine(text);
+      }
+    } catch (e) {
+      /* 非文本，丢弃 */
+    }
+  }
+
+  /** 主解析循环 */
+  _parse(now) {
+    for (;;) {
+      if (this.len < LINK.HEADER_BYTES) {
+        /*
+         * 不足一个帧头。两种情况：
+         *   a) 缓冲以魔数开头 → 可能是半帧，**保留等待**（配合 partialTimeoutMs 超时丢弃）
+         *   b) 不是魔数开头 → 一定是文本日志，当日志输出
+         */
+        if (this.len > 0) {
+          const startsWithMagic = (this.len >= 2 &&
+                                   this.buf[0] === LINK.MAGIC0 &&
+                                   this.buf[1] === LINK.MAGIC1) ||
+                                  (this.len === 1 && this.buf[0] === LINK.MAGIC0);
+          if (!startsWithMagic) {
+            this._flushAsLog(this.len);
+            this.partialSince = 0;
+          }
+        }
+        return;
+      }
+      /* 1. 找魔数 */
+      let i = 0;
+      while (i + 1 < this.len &&
+             !(this.buf[i] === LINK.MAGIC0 && this.buf[i + 1] === LINK.MAGIC1)) {
+        i++;
+      }
+      if (i > 0) {
+        /* 魔数前的字节按日志处理 */
+        this._flushAsLog(i);
+        if (this.len < LINK.HEADER_BYTES) {
+          continue;   /* 回到外层判断，会把剩余当日志收尾 */
+        }
+      }
+
+      /* 2. 读长度与类型 */
+      const type = this.buf[2];
+      const plen = this.buf[3] | (this.buf[4] << 8);
+
+      if (plen > LINK.MAX_PAYLOAD) {
+        this.stats.badLen++;
+        this._consume(1);
+        continue;
+      }
+      const total = LINK.OVERHEAD_BYTES + plen;
+      if (this.len < total) {
+        /* 半帧：等更多数据 */
+        if (this.partialSince === 0) {
+          this.partialSince = now;
+        }
+        return;
+      }
+
+      /* 3. 校验 CRC（覆盖 type + len + payload） */
+      const crcCalc = crc16(this.buf.subarray(2, LINK.HEADER_BYTES + plen));
+      const crcWire = (this.buf[LINK.HEADER_BYTES + plen] << 8) |
+                       this.buf[LINK.HEADER_BYTES + plen + 1];
+      if (crcCalc !== crcWire) {
+        this.stats.crcErrors++;
+        /* 不通过的字节退回当日志，滑一字节重找魔数 */
+        this._consume(1);
+        continue;
+      }
+
+      /* 4. 出帧 */
+      const payload = this.buf.slice(LINK.HEADER_BYTES, LINK.HEADER_BYTES + plen);
+      this.stats.frames++;
+      switch (type) {
+        case LINK.TYPE_THERMAL: this.stats.thermal++; break;
+        case LINK.TYPE_VISIBLE: this.stats.visible++; break;
+        case LINK.TYPE_STATUS:  this.stats.status++;  break;
+        case LINK.TYPE_CMD:     this.stats.cmd++;     break;
+        case LINK.TYPE_ACK:     this.stats.ack++;     break;
+        default:
+          this.stats.badType++;
+          this._consume(total);
+          continue;
+      }
+      this.onFrame({ type, payload, len: plen, totalBytes: total });
+      this._consume(total);
+      this.partialSince = 0;
+    }
+  }
+}
+
+/* ===================================================================== */
+/* 6. 导出（浏览器 + Node 双端）                                          */
+/* ===================================================================== */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    LINK, CMD_NAMES, cmdName, crc16,
+    packFrame, packCmd, decodeCmd, decodeAck, decodeStatus, decodeRgb565,
+    FrameReader,
+  };
+} else {
+  window.FRAMES = {
+    LINK, CMD_NAMES, cmdName, crc16,
+    packFrame, packCmd, decodeCmd, decodeAck, decodeStatus, decodeRgb565,
+    FrameReader,
+  };
+}
+
+</script>
+<script>/* ===== render.js ===== */
+/**
+ * @file render.js
+ * @brief 提示词 16 §8.3-3/4/5 —— 画面渲染（RGB565 查表 → ImageData，三画布 + 状态条）
+ *
+ * 契约：§11.1 帧类型 / §8.2 画面来源 / §8.3 六件事
+ *
+ * 【性能要求（§8.3-3）】
+ *   热像 80×60 → 320×240（开平滑）
+ *   可见光 160×120 → 480×360
+ *   RGB565→RGBA 用**预计算查找表**（65536 项建一次），不许每帧重算位运算
+ *
+ * 【掉帧策略（§8.3-4）】
+ *   预分配 ImageData；只保留"最新一帧"；UI 跟不上就丢旧帧；
+ *   统一在 requestAnimationFrame 里画；页面显示 fps / 丢帧 / CRC 错三个计数
+ *
+ * 【并发红线（§8.7）】
+ *   渲染掉帧只准丢帧，不许阻塞读取；读取循环里不许 await 渲染
+ *
+ * 【阈值来源（§8.3-5）】
+ *   阈值只许从固件常量读一处，不许前端再抄一份。
+ *   本文件通过 setThresholds() 接收（默认值与 contract.h 一致，但由调用方注入）
+ */
+'use strict';
+
+/* ===================================================================== */
+/* 1. RGB565 → RGBA 查找表（65536 项，建一次）                             */
+/* ===================================================================== */
+let LUT_R = null;
+let LUT_G = null;
+let LUT_B = null;
+
+/**
+ * 建立/获取 RGB565 查表
+ * @returns {{r: Uint8Array, g: Uint8Array, b: Uint8Array}}
+ */
+function getLut() {
+  if (LUT_R) {
+    return { r: LUT_R, g: LUT_G, b: LUT_B };
+  }
+  LUT_R = new Uint8Array(65536);
+  LUT_G = new Uint8Array(65536);
+  LUT_B = new Uint8Array(65536);
+  for (let v = 0; v < 65536; v++) {
+    /* RGB565: RRRRRGGG GGGBBBBB */
+    const r5 = (v >> 11) & 0x1F;
+    const g6 = (v >> 5) & 0x3F;
+    const b5 = v & 0x1F;
+    /* 扩展到 8 位：常用公式 (v * 255 + max/2) / max */
+    LUT_R[v] = ((r5 * 255 + 15) / 31) | 0;
+    LUT_G[v] = ((g6 * 255 + 31) / 63) | 0;
+    LUT_B[v] = ((b5 * 255 + 15) / 31) | 0;
+  }
+  return { r: LUT_R, g: LUT_G, b: LUT_B };
+}
+
+/**
+ * 把 RGB565 像素数组解码到 ImageData（行优先，尺寸须匹配）
+ * @param {Uint16Array} pixels
+ * @param {number} w
+ * @param {number} h
+ * @param {ImageData} img 目标（尺寸必须 w×h）
+ */
+function rgb565ToImageData(pixels, w, h, img) {
+  const lut = getLut();
+  const dst = img.data;
+  const n = w * h;
+  for (let i = 0, o = 0; i < n; i++, o += 4) {
+    const v = pixels[i];
+    dst[o] = lut.r[v];
+    dst[o + 1] = lut.g[v];
+    dst[o + 2] = lut.b[v];
+    dst[o + 3] = 255;
+  }
+}
+
+/* ===================================================================== */
+/* 2. 画布封装（每块画布一套：源 ImageData + 缩放缓冲）                     */
+/* ===================================================================== */
+class CanvasView {
+  /**
+   * @param {HTMLCanvasElement} canvas 显示用画布
+   * @param {number} srcW 源宽（80 或 160）
+   * @param {number} srcH 源高（60 或 120）
+   * @param {boolean} [smooth] 是否开平滑（§8.3-3：热像开平滑）
+   */
+  constructor(canvas, srcW, srcH, smooth) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.srcW = srcW;
+    this.srcH = srcH;
+    this.smooth = !!smooth;
+
+    /* 离屏画布承载源分辨率的 ImageData（预分配，每帧复用） */
+    this.off = document.createElement('canvas');
+    this.off.width = srcW;
+    this.off.height = srcH;
+    this.offCtx = this.off.getContext('2d', { alpha: false });
+    this.img = this.offCtx.createImageData(srcW, srcH);
+
+    this.pending = null;      // 最新待绘制像素（只保留一帧）
+    this.drawn = 0;           // 已绘制帧数
+    this.dropped = 0;         // 因新帧覆盖而丢弃的帧数
+  }
+
+  /**
+   * 提交一帧（只保留最新；不绘制，绘制在 draw() 里做）
+   * @param {Uint16Array} pixels
+   */
+  submit(pixels) {
+    if (this.pending) {
+      this.dropped++;         // 上一帧还没画就被新帧覆盖 = 丢帧
+    }
+    this.pending = pixels;
+  }
+
+  /** 在 rAF 中调用：把最新一帧画上去 */
+  draw() {
+    if (!this.pending) {
+      return false;
+    }
+    rgb565ToImageData(this.pending, this.srcW, this.srcH, this.img);
+    this.offCtx.putImageData(this.img, 0, 0);
+    this.pending = null;
+
+    /* 缩放到显示画布 */
+    this.ctx.imageSmoothingEnabled = this.smooth;
+    this.ctx.imageSmoothingQuality = this.smooth ? 'medium' : 'low';
+    this.ctx.drawImage(this.off, 0, 0, this.canvas.width, this.canvas.height);
+    this.drawn++;
+    return true;
+  }
+
+  clear() {
+    this.ctx.fillStyle = '#000';
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.pending = null;
+  }
+}
+
+/* ===================================================================== */
+/* 3. 状态条                                                             */
+/* ===================================================================== */
+const STATE_NAMES = ['IDLE', 'MOVE', 'DOCK', 'RECOG', 'WAIT_ARM', 'MONITOR', 'ALARM', 'CUTOFF', 'SHUTDOWN'];
+
+class StatusBar {
+  /**
+   * @param {object} opts
+   * @param {HTMLElement} opts.root 容器
+   * @param {object} opts.els 各显示元素 {state,tmax,station,relay,motor}
+   * @param {object} [opts.thresholds] 阈值（由固件常量注入）
+   */
+  constructor(opts) {
+    this.root = opts.root;
+    this.els = opts.els;
+    /* 阈值由调用方从固件常量注入（§8.3-5：不许前端再抄一份） */
+    this.thresholds = opts.thresholds || { warn: 70, cut: 90 };
+  }
+
+  setThresholds(t) {
+    if (t && typeof t.warn === 'number' && typeof t.cut === 'number') {
+      this.thresholds = t;
+    }
+  }
+
+  /** @param {{state:number,tMax:number,station:number,relay:number,motorPwr:number}} st */
+  update(st) {
+    const tmax = st.tMax;
+    let cls = 'v ok';
+    if (tmax >= this.thresholds.cut) {
+      cls = 'v err';
+    } else if (tmax >= this.thresholds.warn) {
+      cls = 'v warn';
+    }
+
+    if (this.els.state) {
+      this.els.state.textContent = STATE_NAMES[st.state] || String(st.state);
+      this.els.state.className = 'v ' +
+        (st.state === 7 || st.state === 6 ? 'err' : st.state === 5 ? 'ok' : '');
+    }
+    if (this.els.tmax) {
+      this.els.tmax.textContent = (Number.isFinite(tmax) ? tmax.toFixed(1) : '--') + ' C';
+      this.els.tmax.className = cls;
+    }
+    if (this.els.station) {
+      this.els.station.textContent = String(st.station);
+    }
+    if (this.els.relay) {
+      this.els.relay.textContent = st.relay ? '闭合' : '断开';
+      this.els.relay.className = 'v ' + (st.relay ? 'warn' : '');
+    }
+    if (this.els.motor) {
+      this.els.motor.textContent = st.motorPwr ? '通' : '断';
+    }
+  }
+}
+
+/* ===================================================================== */
+/* 4. 帧率/丢帧/CRC 计数显示                                              */
+/* ===================================================================== */
+class StatsCounter {
+  /**
+   * @param {object} els {fps, thermal, visible, dropped, crc}
+   */
+  constructor(els) {
+    this.els = els;
+    this.frameTimes = [];
+    this.t0 = performance.now();
+  }
+
+  /** @param {{frames:number, thermal:number, visible:number}} readerStats */
+  update(readerStats, viewThermal, viewVisible) {
+    const now = performance.now();
+    this.frameTimes.push(now);
+    /* 只保留最近 2 秒的帧时间 */
+    while (this.frameTimes.length && (now - this.frameTimes[0]) > 2000) {
+      this.frameTimes.shift();
+    }
+    const fps = this.frameTimes.length / 2.0;
+
+    if (this.els.fps) {
+      this.els.fps.textContent = fps.toFixed(1);
+    }
+    if (this.els.thermal) {
+      this.els.thermal.textContent = String(readerStats.thermal || 0);
+    }
+    if (this.els.visible) {
+      this.els.visible.textContent = String(readerStats.visible || 0);
+    }
+    if (this.els.dropped) {
+      const d = (viewThermal ? viewThermal.dropped : 0) + (viewVisible ? viewVisible.dropped : 0);
+      this.els.dropped.textContent = String(d);
+    }
+    if (this.els.crc) {
+      this.els.crc.textContent = String(readerStats.crcErrors || 0);
+    }
+  }
+}
+
+/* ===================================================================== */
+/* 5. 导出                                                               */
+/* ===================================================================== */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { getLut, rgb565ToImageData, CanvasView, StatusBar, StatsCounter, STATE_NAMES };
+} else {
+  window.RENDER = { getLut, rgb565ToImageData, CanvasView, StatusBar, StatsCounter, STATE_NAMES };
+}
+
+</script>
+<script>/* ===== app.js ===== */
+/**
+ * @file app.js
+ * @brief 模块 13 · 一期检验网站 UI 层
+ *
+ * 本文件只做 UI 绑定；协议与契约逻辑全在 src/protocol.js（供二期小程序复用）。
+ *
+ * 面板：总览 / 命令台 / 热像 / 日志快照 / 配置 / 双串口 / 验收清单
+ * 契约：§11.1 JSON 19 命令 + 5 事件；§11.4 NVS 键；§3.2 thermal_*；§7 验收 1–19
+ */
+'use strict';
+
+const client = new DeviceClient({ timeoutMs: 3000 });
+let serial = { esp32: null, stm32: null, lines: { esp32: [], stm32: [] }, paused: { esp32: false, stm32: false } };
+
+/* ===================================================================== */
+/* 1. 通用工具                                                           */
+/* ===================================================================== */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const nowStr = () => {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+};
+
+function protoLog(level, text) {
+  const el = $('#protoLog');
+  const div = document.createElement('div');
+  div.innerHTML = `<span class="t">[${nowStr()}]</span> <span class="l-${level}">${esc(text)}</span>`;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+  while (el.children.length > 500) el.removeChild(el.firstChild);
+}
+
+/* ===================================================================== */
+/* 2. 标签页                                                             */
+/* ===================================================================== */
+$$('nav button').forEach((b) => {
+  b.onclick = () => {
+    $$('nav button').forEach((x) => x.classList.remove('active'));
+    $$('.panel').forEach((p) => p.classList.remove('active'));
+    b.classList.add('active');
+    $('#panel-' + b.dataset.tab).classList.add('active');
+  };
+});
+
+/* ===================================================================== */
+/* 3. 连接管理                                                           */
+/* ===================================================================== */
+$('#transportSel').onchange = () => {
+  const v = $('#transportSel').value;
+  $('#wsUrl').style.display = v === 'websocket' ? '' : 'none';
+};
+
+$('#btnConnect').onclick = async () => {
+  const kind = $('#transportSel').value;
+  const url = $('#wsUrl').value;
+  const authKey = $('#authKey').value;
+  try {
+    protoLog('info', `连接 ${kind} …`);
+    await client.connect(kind, { url, authKey });
+  } catch (e) {
+    protoLog('error', '连接失败：' + e.message);
+  }
+};
+
+$('#btnDisconnect').onclick = () => {
+  client.disconnect();
+  setConnected(false);
+};
+
+function setConnected(on, kind) {
+  $('#connDot').classList.toggle('on', on);
+  $('#connText').textContent = on ? '已连接 (' + (kind || '') + ')' : '未连接';
+  $('#btnConnect').disabled = on;
+  $('#btnDisconnect').disabled = !on;
+}
+
+client.on('connected', (d) => setConnected(true, d.kind));
+client.on('disconnected', () => { setConnected(false); protoLog('warn', '连接已断开'); });
+client.on('reconnecting', (r) => protoLog('warn', `将在 ${r.delay} ms 后重连（第 ${r.attempt} 次）`));
+client.on('log', (l) => protoLog(l.level, l.text));
+
+/* ===================================================================== */
+/* 4. 状态面板                                                           */
+/* ===================================================================== */
+client.on('state', (s) => {
+  const el = $('#st-state');
+  el.textContent = s.state;
+  el.className = 'v ' + (s.state === 'CUTOFF' || s.state === 'ALARM' ? 'err' : s.state === 'MONITOR' ? 'ok' : '');
+  const t = $('#st-tmax');
+  t.textContent = (typeof s.t_max === 'number') ? s.t_max.toFixed(1) + ' ℃' : '--';
+  t.className = 'v ' + (s.t_max >= 90 ? 'err' : s.t_max >= 70 ? 'warn' : 'ok');
+  $('#st-station').textContent = s.station;
+  $('#st-relay').textContent = s.relay ? '闭合' : '断开';
+  $('#st-relay').className = 'v ' + (s.relay ? 'warn' : '');
+  $('#st-motor').textContent = s.motor_pwr ? '通' : '断';
+  $('#st-locked').textContent = s.locked ? '是（须复位）' : '否';
+  $('#st-locked').className = 'v ' + (s.locked ? 'err' : 'ok');
+});
+
+client.on('thermalcfg', (t) => {
+  $('#th-ok').textContent = t.ok ? '正常' : '异常';
+  $('#th-ok').className = 'v ' + (t.ok ? 'ok' : 'err');
+  $('#th-ffc').textContent = t.ffc_ok ? '已校准' : '未校准';
+  $('#th-ffc').className = 'v ' + (t.ffc_ok ? 'ok' : 'warn');
+  $('#th-fps').textContent = ((t.fps_x10 || 0) / 10).toFixed(1) + ' fps';
+  $('#th-reason').textContent = t.reason || '—';
+});
+
+client.on('ack', (m) => {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td class="mono">${nowStr()}</td><td class="mono">${esc(m.ack_cmd || '-')}</td>
+    <td class="mono">${m.seq}</td><td><span class="tag ${m.ok === false || m.ok === 0 ? 'r' : 'g'}">${m.ok === false || m.ok === 0 ? '失败' : 'OK'}</span></td>`;
+  const body = $('#ackBody');
+  body.insertBefore(tr, body.firstChild);
+  while (body.children.length > 50) body.removeChild(body.lastChild);
+});
+
+/* ===================================================================== */
+/* 5. 命令台                                                             */
+/* ===================================================================== */
+let pendingDangerous = null;
+
+function buildCommandGrid() {
+  /*
+   * 2026-12-10 改（提示词 18 §4）：按钮改用新固件 12 条命令映射。
+   *
+   * 旧：PROTOCOL.VOICE_COMMANDS 的 13 条 → client.voiceCommand(id)
+   *     → 发 arm/disarm/motor_on/motor_off/shutdown 等旧命令 → 设备不认 → ack timeout。
+   * 新：PROTOCOL.NEW_FW_BUTTONS 的 13 个按钮 → client.pressButton(id)
+   *     → 直发 relay/motor/move/stop/dock，不等 ack。
+   *     其中「重新识别/保存地图/确认」新固件未接通 → 按钮置灰并注明。
+   */
+  const g = $('#cmdGrid');
+  g.innerHTML = '';
+  PROTOCOL.NEW_FW_BUTTONS.forEach((bdef) => {
+    const b = document.createElement('button');
+    b.className = bdef.dangerous ? 'hi' : '';
+    b.dataset.btnId = bdef.id;
+    b.innerHTML = `${esc(bdef.label)}${bdef.dangerous ? ' ⚠' : ''}` +
+                  (bdef.unsupported ? ' <span style="opacity:.55">(未接通)</span>' : '');
+    if (bdef.unsupported) {
+      b.title = '新固件未接通该功能，点击只会发送 stats';
+      b.style.opacity = '0.6';
+    }
+    b.onclick = async () => {
+      try {
+        const r = await client.pressButton(bdef.id);
+        if (r && r.needsConfirm) {
+          pendingDangerous = r;
+          $('#modalText').textContent = `即将执行「${bdef.label}」。`;
+          $('#modal').classList.add('show');
+          return;
+        }
+        if (r && r.ok === false) {
+          protoLog('warn', `${bdef.label}：${r.msg || '被设备拒绝'}`);
+        } else if (r) {
+          protoLog('ok', `${bdef.label}：${r.msg || '已下发'}`);
+        } else {
+          protoLog('warn', `${bdef.label}：3 秒内无响应（设备可能未连接或固件不匹配）`);
+        }
+      } catch (e) {
+        protoLog('error', `${bdef.label} 失败：${e.message}`);
+      }
+    };
+    g.appendChild(b);
+  });
+}
+buildCommandGrid();
+
+$('#modalCancel').onclick = () => {
+  $('#modal').classList.remove('show');
+  client.cancelDangerous();
+  protoLog('info', '已取消高危命令');
+};
+$('#modalOk').onclick = async () => {
+  $('#modal').classList.remove('show');
+  try {
+    const r = await client.confirmNew();
+    protoLog('ok', '高危命令已确认执行' + (r && r.msg ? '：' + r.msg : ''));
+  } catch (e) {
+    protoLog('error', '确认执行失败：' + e.message);
+  }
+};
+
+/* 语音入口（提示词 18 §6：必须是一个明确按钮，不靠用户敲 JSON） */
+$('#btnVoice').onclick = async () => {
+  protoLog('info', '🎤 已发送 voice，请在 3 秒内说话（例如：断开继电器）');
+  try {
+    const r = await client.voice();
+    if (r && r.ok) {
+      protoLog('ok', '设备已开始收音：' + (r.msg || 'listening 3s'));
+    } else {
+      protoLog('error', '语音未启动：' + (r && r.msg ? r.msg : '无响应'));
+    }
+  } catch (e) {
+    protoLog('error', 'voice 失败：' + e.message);
+  }
+};
+
+/* 麦克风自检（不联网，只验证麦克风通路） */
+$('#btnMicTest').onclick = async () => {
+  protoLog('info', '麦克风自检中，请看串口 [MIC-TEST] 行…');
+  try {
+    const r = await client.micTest();
+    protoLog(r && r.ok ? 'ok' : 'warn', '自检结果：' + (r && r.msg ? r.msg : '无响应'));
+  } catch (e) {
+    protoLog('error', 'mic 自检失败：' + e.message);
+  }
+};
+
+/* 解除报警锁定 */
+$('#btnUnlock').onclick = async () => {
+  try {
+    const r = await client.unlock();
+    protoLog(r && r.ok ? 'ok' : 'warn', '解除锁定：' + (r && r.msg ? r.msg : '无响应'));
+  } catch (e) {
+    protoLog('error', 'unlock 失败：' + e.message);
+  }
+};
+
+$('#btnSendJson').onclick = async () => {
+  let msg;
+  try { msg = JSON.parse($('#jsonInput').value); } catch (e) { protoLog('error', 'JSON 解析失败：' + e.message); return; }
+
+  /*
+   * 2026-12-10 改：12 条新命令走直发（不进 RequestTracker、不等 ack）；
+   * 其余命令仍走旧 call() 并给出明确警告。
+   */
+  if (PROTOCOL.NEW_FW_CMDS.includes(msg.cmd)) {
+    try {
+      const r = await client.sendNew(msg);
+      if (r === null) {
+        protoLog('warn', `${msg.cmd}：3 秒内无响应`);
+      } else {
+        protoLog(r.ok === false ? 'warn' : 'ok',
+                 `${msg.cmd}：${r.msg || (r.stats ? 'stats 已返回' : JSON.stringify(r))}`);
+      }
+    } catch (e) {
+      protoLog('error', `${msg.cmd} 失败：${e.message}`);
+    }
+    return;
+  }
+
+  protoLog('warn', `命令 "${msg.cmd}" 不是新固件的 12 条（手册 §5.3），将按旧协议发送，很可能超时`);
+  const args = { ...msg };
+  delete args.cmd;
+  try { await client.call(msg.cmd, args); } catch (e) { protoLog('error', `${msg.cmd} 失败：${e.message}`); }
+};
+
+/* ===================================================================== */
+/* 6. 热像                                                               */
+/* ===================================================================== */
+function ironbow(level) {
+  // 与 F103 display.c 的 Ironbow 同风格
+  let r, g, b;
+  if (level < 64) { r = level * 2; g = 0; b = level * 4 + 32; }
+  else if (level < 128) { r = 128 + (level - 64) * 2; g = (level - 64) * 4; b = 0; }
+  else if (level < 192) { r = 255; g = 256 + (level - 128) * 3; b = 0; }
+  else { r = 255; g = 255; b = (level - 192) * 4; }
+  return [Math.min(255, r), Math.min(255, g), Math.min(255, b)];
+}
+
+client.on('heatmap', (hm) => {
+  // hm: {w, h, data:[uint16 RGB565...]} 或 {w,h,raw:[...]}
+  const cv = $('#heatCanvas');
+  const ctx = cv.getContext('2d');
+  const W = hm.w || 80, H = hm.h || 60;
+  const img = ctx.createImageData(320, 240);
+  for (let y = 0; y < 240; y++) {
+    for (let x = 0; x < 320; x++) {
+      const sx = Math.floor(x * W / 320), sy = Math.floor(y * H / 240);
+      let r, g, b;
+      if (hm.data) {
+        const v = hm.data[sy * W + sx];
+        r = ((v >> 11) & 0x1f) << 3; g = ((v >> 5) & 0x3f) << 2; b = (v & 0x1f) << 3;
+      } else {
+        const raw = (hm.raw || [])[sy * W + sx] || 0;
+        const lvl = Math.max(0, Math.min(255, Math.round((raw - 18000) / 120)));
+        [r, g, b] = ironbow(lvl);
+      }
+      const i = (y * 320 + x) * 4;
+      img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+});
+
+/*
+ * 2026-12-10 改（提示词 18 §4）：
+ * thermal_init / get_thermal_cfg / thermal_calib 都是旧固件命令，新固件不认，
+ * 改为发 {"cmd":"stats"} —— 热像状态（t_max / frames / fps / ffc）从 stats 里读。
+ */
+$('#btnThermalInit').onclick = async () => {
+  const s = await client.stats().catch((e) => { protoLog('error', e.message); return null; });
+  if (s) protoLog('ok', `热像状态：t_max=${s.t_max}℃ frames=${s.frames} fps=${s.fps} ffc=${s.ffc}`);
+  else protoLog('warn', 'stats 无响应');
+};
+$('#btnThermalInit2').onclick = $('#btnThermalInit').onclick;
+$('#btnThermalCfg').onclick = $('#btnThermalInit').onclick;
+/* FFC 在新固件里是自动的（上电 + 周期），按钮改为显示 ffc 状态 */
+$('#btnThermalCalib').onclick = async () => {
+  const s = await client.stats().catch(() => null);
+  if (s) protoLog(s.ffc === 1 ? 'ok' : 'warn', `FFC 状态：${s.ffc === 1 ? '已完成（自动）' : '未完成/进行中'}`);
+  else protoLog('warn', 'stats 无响应');
+};
+
+/* ===================================================================== */
+/* 7. 日志与快照                                                         */
+/* ===================================================================== */
+const LOG_TYPES = ['alarm', 'cutoff', 'dock', 'reset', 'calib', 'link_fault', 'cmd', 'estop'];
+
+$('#btnGetLog').onclick = async () => {
+  try {
+    const logs = await client.getLog();
+    const body = $('#logBody');
+    body.innerHTML = '';
+    logs.slice().reverse().forEach((l) => {
+      const tr = document.createElement('tr');
+      const cls = l.type <= 1 ? 'r' : l.type === 5 ? 'y' : 'b';
+      tr.innerHTML = `<td class="mono">${l.seq}</td><td class="mono">${l.ts_ms}</td>
+        <td><span class="tag ${cls}">${LOG_TYPES[l.type] || l.type}</span></td>
+        <td class="mono">${(l.t_max / 10).toFixed(1)}</td><td>${l.station}</td><td>${l.detail}</td>`;
+      body.appendChild(tr);
+    });
+    $('#logCount').textContent = `共 ${logs.length} 条`;
+  } catch (e) {
+    protoLog('error', '拉取日志失败：' + e.message);
+  }
+};
+
+client.on('alarm', (a) => {
+  const el = $('#snapshotArea');
+  if (el.classList.contains('muted')) { el.classList.remove('muted'); el.innerHTML = ''; }
+  const box = document.createElement('div');
+  box.style.marginBottom = '8px';
+  box.innerHTML = `<span class="tag r">ALARM</span> t_max=${(a.hotspot ? a.hotspot.t_max : 0).toFixed(1)}℃
+    位号=<b>${esc(a.ref || '未命中')}</b> 名称=${esc(a.name || '')} 原因=${a.cause}
+    @ ${nowStr()}`;
+  el.appendChild(box);
+});
+
+/* ===================================================================== */
+/* 8. 配置面板                                                           */
+/* ===================================================================== */
+$$('[data-set-thr]').forEach((b) => {
+  b.onclick = async () => {
+    const key = b.dataset.setThr;
+    const val = parseFloat($('#' + b.dataset.input).value);
+    try { await client.setThreshold(key, val); protoLog('ok', `${key} = ${val}`); }
+    catch (e) { protoLog('error', e.message); }
+  };
+});
+
+$('#btnWifi').onclick = async () => {
+  try {
+    await client.configWifi($('#cfgSsid').value, $('#cfgPass').value);
+    protoLog('ok', 'WiFi 配置已下发');
+  } catch (e) { protoLog('error', e.message); }
+};
+
+function buildCmdwords() {
+  const wrap = $('#cmdwordList');
+  PROTOCOL.VOICE_COMMANDS.forEach((vc) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.marginBottom = '6px';
+    row.innerHTML = `<span class="mono muted" style="width:34px">#${vc.id}</span>
+      <input value="${esc(vc.text)}" data-cw="${vc.id}" style="flex:1">
+      <button data-cw-save="${vc.id}">保存</button>`;
+    wrap.appendChild(row);
+  });
+  $$('[data-cw-save]').forEach((b) => {
+    b.onclick = async () => {
+      const id = parseInt(b.dataset.cwSave, 10);
+      const text = document.querySelector(`[data-cw="${id}"]`).value;
+      try { await client.setCmdword(id, text); protoLog('ok', `命令词 #${id} = ${text}`); }
+      catch (e) { protoLog('error', e.message); }
+    };
+  });
+}
+buildCmdwords();
+
+$('#btnExport').onclick = async () => {
+  try {
+    const cfg = await client.exportCfg();
+    $('#cfgJson').value = JSON.stringify(cfg, null, 2);
+    protoLog('ok', '配置已导出');
+  } catch (e) { protoLog('error', e.message); }
+};
+$('#btnImport').onclick = async () => {
+  let cfg;
+  try { cfg = JSON.parse($('#cfgJson').value); } catch (e) { protoLog('error', 'JSON 无效'); return; }
+  try { await client.importCfg(cfg); protoLog('ok', '配置已导入'); }
+  catch (e) { protoLog('error', e.message); }
+};
+
+/* ===================================================================== */
+/* 9. 双串口（WebSerial，两独立面板）                                     */
+/* ===================================================================== */
+async function serialConnect(tag) {
+  if (!('serial' in navigator)) { protoLog('error', '此浏览器不支持 WebSerial（需 Chrome/Edge）'); return; }
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    serial[tag] = { port, reader: null, running: true };
+    protoLog('ok', `${tag} 串口已连接`);
+    readSerial(tag);
+  } catch (e) { protoLog('error', `${tag} 串口连接失败：${e.message}`); }
+}
+
+async function readSerial(tag) {
+  const st = serial[tag];
+  if (!st) return;
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (st.running && st.port.readable) {
+    try {
+      st.reader = st.port.readable.getReader();
+      for (;;) {
+        const { value, done } = await st.reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).replace(/\r$/, '');
+          buf = buf.slice(idx + 1);
+          serialAppend(tag, line);
+        }
+      }
+    } catch (e) { break; }
+    finally { if (st.reader) { st.reader.releaseLock(); st.reader = null; } }
+  }
+}
+
+function serialAppend(tag, line) {
+  if (serial.paused[tag]) return;
+  const filter = document.querySelector(`[data-serial-filter="${tag}"]`).value.trim();
+  if (filter && !line.includes(filter)) return;
+  // 行格式与 00-shared/tools/serial 同源：[tag hh:mm:ss.mmm] line
+  const out = `[${tag} ${nowStr()}] ${line}`;
+  serial.lines[tag].push(out);
+  if (serial.lines[tag].length > 5000) serial.lines[tag].shift();
+  const el = $('#serial' + (tag === 'esp32' ? 'Esp32' : 'Stm32'));
+  const div = document.createElement('div');
+  div.textContent = out;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+  while (el.children.length > 2000) el.removeChild(el.firstChild);
+}
+
+$$('[data-serial]').forEach((b) => { b.onclick = () => serialConnect(b.dataset.serial); });
+$$('[data-serial-stop]').forEach((b) => {
+  b.onclick = async () => {
+    const tag = b.dataset.serialStop;
+    if (serial[tag]) {
+      serial[tag].running = false;
+      try { if (serial[tag].reader) await serial[tag].reader.cancel(); } catch (e) {}
+      try { await serial[tag].port.close(); } catch (e) {}
+      serial[tag] = null;
+      protoLog('info', `${tag} 串口已断开`);
+    }
+  };
+});
+$$('[data-serial-pause]').forEach((b) => {
+  b.onclick = () => {
+    const tag = b.dataset.serialPause;
+    serial.paused[tag] = !serial.paused[tag];
+    b.textContent = serial.paused[tag] ? '继续' : '暂停';
+  };
+});
+$$('[data-serial-clear]').forEach((b) => {
+  b.onclick = () => {
+    const tag = b.dataset.serialClear;
+    serial.lines[tag] = [];
+    $('#serial' + (tag === 'esp32' ? 'Esp32' : 'Stm32')).innerHTML = '';
+  };
+});
+$$('[data-serial-dl]').forEach((b) => {
+  b.onclick = () => {
+    const tag = b.dataset.serialDl;
+    const blob = new Blob([serial.lines[tag].join('\n')], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${tag}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`;
+    a.click();
+  };
+});
+
+/* ===================================================================== */
+/* 10. 验收清单（§7 第 1–19 条）                                          */
+/* ===================================================================== */
+const ACCEPT_ITEMS = [
+  [1, '热点与元件匹配，准确播报异常元器件位置（位号）'],
+  [2, '先播报后 ≤2 s 断电，仅断被测板不锁整机'],
+  [3, 'ILI9341 实时显示热像 ≥9 fps 与最高温，报警热点高亮'],
+  [4, '底盘按工位移动、到站固定后监测，工位切换加载对应标定'],
+  [5, '继电器上电常开，语音"闭合继电器"（二次确认）才供电'],
+  [6, '语音电源控制全部离线可用（断被测板/断电机/自关机）'],
+  [7, '高危语音指令二次确认生效；确认超时播报提示'],
+  [8, '报警断电后进锁定态；锁定态拒绝闭合；复位后可恢复'],
+  [9, '急停按键任何状态 ≤200 ms 断继电器+切电机'],
+  [10, '语音"前进/后退/左转/右转/停止"控制底盘；MONITOR 拒绝运动'],
+  [11, 'F103 备用键短按切换继电器、长按清锁定，事件经链路回传'],
+  [12, '≥90 ℃ 连续 2 帧 ≤1 s 断电；单帧尖峰只记日志不脱扣'],
+  [13, '报警多帧热像快照 + 日志可复盘'],
+  [14, '无缓存且断网时降级为区域告警，不阻塞保护链'],
+  [15, '链路 watchdog 500 ms 失效安全：F103 自主断继电器+切电机'],
+  [16, '播报含元件位号（位号拼读）'],
+  [17, 'MOVE 期间屏蔽除停止/急停外的语音命令'],
+  [18, '网站自动配置（thermal_init/thermal_calib/get_thermal_cfg）即出热像'],
+  [19, '契约一致性（双端静态断言+loopback）+ UART 吞吐达标'],
+];
+
+function buildAccept() {
+  const body = $('#acceptBody');
+  const saved = JSON.parse(localStorage.getItem('accept_v1') || '{}');
+  ACCEPT_ITEMS.forEach(([id, text]) => {
+    const tr = document.createElement('tr');
+    const st = saved[id] || { result: '', note: '' };
+    tr.innerHTML = `<td class="mono">§7.${id}</td><td>${esc(text)}</td>
+      <td><select data-acc="${id}">
+        <option value="">未测</option>
+        <option value="pass" ${st.result === 'pass' ? 'selected' : ''}>通过</option>
+        <option value="fail" ${st.result === 'fail' ? 'selected' : ''}>失败</option>
+        <option value="na" ${st.result === 'na' ? 'selected' : ''}>不适用</option>
+      </select></td>
+      <td><input data-accnote="${id}" value="${esc(st.note || '')}" placeholder="证据/备注" style="width:100%"></td>`;
+    body.appendChild(tr);
+  });
+  body.addEventListener('change', saveAccept);
+  body.addEventListener('input', saveAccept);
+  saveAccept();
+}
+
+function collectAccept() {
+  const out = {};
+  $$('[data-acc]').forEach((sel) => {
+    const id = sel.dataset.acc;
+    const note = document.querySelector(`[data-accnote="${id}"]`).value;
+    out[id] = { result: sel.value, note };
+  });
+  return out;
+}
+
+function saveAccept() {
+  const data = collectAccept();
+  localStorage.setItem('accept_v1', JSON.stringify(data));
+  const vals = Object.values(data);
+  const pass = vals.filter((v) => v.result === 'pass').length;
+  const fail = vals.filter((v) => v.result === 'fail').length;
+  $('#acceptSummary').textContent = `通过 ${pass} / 失败 ${fail} / 共 ${ACCEPT_ITEMS.length}`;
+}
+buildAccept();
+
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+}
+
+$('#btnExportReport').onclick = () => {
+  const report = {
+    project: '电路板过热保护器 · 一期检验报告',
+    generated_at: new Date().toISOString(),
+    device: { transport: $('#transportSel').value, url: $('#wsUrl').value },
+    state_snapshot: client.state,
+    thermal: client.thermal,
+    items: ACCEPT_ITEMS.map(([id, text]) => ({ id, text, ...(collectAccept()[id] || {}) })),
+  };
+  download(`inspection-report-${Date.now()}.json`, JSON.stringify(report, null, 2), 'application/json');
+};
+
+$('#btnExportReportMd').onclick = () => {
+  const acc = collectAccept();
+  let md = `# 电路板过热保护器 · 一期检验报告\n\n生成时间：${new Date().toLocaleString()}\n\n`;
+  md += '## 设备状态快照\n\n```json\n' + JSON.stringify(client.state, null, 2) + '\n```\n\n';
+  md += '## §7 验收清单\n\n| 编号 | 验收条 | 结果 | 证据/备注 |\n|---|---|---|---|\n';
+  ACCEPT_ITEMS.forEach(([id, text]) => {
+    const v = acc[id] || {};
+    const r = v.result === 'pass' ? '✅ 通过' : v.result === 'fail' ? '❌ 失败' : v.result === 'na' ? '— 不适用' : '未测';
+    md += `| §7.${id} | ${text} | ${r} | ${v.note || ''} |\n`;
+  });
+  download(`inspection-report-${Date.now()}.md`, md, 'text/markdown');
+};
+
+/* ===================================================================== */
+/* 11. 画面页签（提示词16 §8：热像 + 可见光同屏 + 状态条 + 计数）           */
+/*                                                                        */
+/* 数据来源：同一个 reader 会同时吐文本日志与二进制帧（§8.3-1）            */
+/*   热像 0x01 9600 B / 可见光 0x05 38400 B / 状态 0x02 8 B                */
+/* 渲染：rAF 统一绘制，只保留最新一帧，UI 跟不上就丢帧（§8.3-4）           */
+/* ===================================================================== */
+let screenInited = false;
+let frameReader = null;
+let viewThermal = null;
+let viewVisible = null;
+let statusBar = null;
+let statsCounter = null;
+let latestStatus = null;
+let visibleOn = false;
+let screenCmdSeq = 0;
+
+/* 阈值从固件常量读一处（§8.3-5）：
+ * 默认值与 00-shared/include/contract.h 一致；设备连上后可用 get_thermal_cfg 覆盖。 */
+const THRESHOLDS_DEFAULT = { warn: 70, cut: 90 };
+
+function initScreen() {
+  if (screenInited) {
+    return;
+  }
+  const cvT = $('#cvThermal');
+  const cvV = $('#cvVisible');
+  if (!cvT || !cvV) {
+    return;   /* 页面未加载画面页签 */
+  }
+  screenInited = true;
+
+  /* 帧率 / 丢帧 / CRC 计数 */
+  viewThermal = new RENDER.CanvasView(cvT, 80, 60, true);
+  viewVisible = new RENDER.CanvasView(cvV, 160, 120, true);
+  viewThermal.clear();
+  viewVisible.clear();
+
+  statusBar = new RENDER.StatusBar({
+    root: $('#panel-screen'),
+    els: {
+      state: $('#scr-state'),
+      tmax: $('#scr-tmax'),
+      station: $('#scr-station'),
+      relay: $('#scr-relay'),
+      motor: $('#scr-motor'),
+    },
+    thresholds: THRESHOLDS_DEFAULT,
+  });
+
+  statsCounter = new RENDER.StatsCounter({
+    fps: $('#scr-fps'),
+    thermal: $('#scr-thermal-count'),
+    visible: $('#scr-visible-count'),
+    dropped: $('#scr-dropped'),
+    crc: $('#scr-crc'),
+  });
+
+  /* 帧解析器：把二进制帧分流出来 */
+  frameReader = new FRAMES.FrameReader({
+    onFrame: (f) => {
+      switch (f.type) {
+        case FRAMES.LINK.TYPE_THERMAL:
+          if (f.len === FRAMES.LINK.THERMAL_BYTES) {
+            viewThermal.submit(FRAMES.decodeRgb565(f.payload));
+            statsCounter.update(frameReader.stats, viewThermal, viewVisible);
+          }
+          break;
+        case FRAMES.LINK.TYPE_VISIBLE:
+          if (f.len === FRAMES.LINK.VISIBLE_BYTES) {
+            viewVisible.submit(FRAMES.decodeRgb565(f.payload));
+            /* 收到可见光即认为画面已打开 */
+            visibleOn = true;
+            setScreenStatus('可见光画面接收中');
+          }
+          break;
+        case FRAMES.LINK.TYPE_STATUS:
+          if (f.len === FRAMES.LINK.STATUS_BYTES) {
+            const st = FRAMES.decodeStatus(f.payload);
+            latestStatus = st;
+            statusBar.update(st);
+          }
+          break;
+        case FRAMES.LINK.TYPE_ACK:
+          if (f.len === FRAMES.LINK.ACK_BYTES) {
+            const a = FRAMES.decodeAck(f.payload);
+            setScreenStatus(a.ok ? ('命令已确认 seq=' + a.seq) : ('命令被拒绝 seq=' + a.seq));
+          }
+          break;
+        default:
+          break;
+      }
+    },
+    onLogLine: (line) => {
+      /* 二进制流里夹带的文本 -> 追加到双串口面板（§8.3-1） */
+      if (serial && serial.lines && serial.lines.esp32) {
+        serialAppend('esp32', line);
+      }
+    },
+  });
+
+  /* rAF 统一绘制（§8.3-4） */
+  function rafLoop() {
+    /* 页面切到后台暂停渲染，切回来只补最新一帧（§8.7） */
+    if (!document.hidden) {
+      viewThermal.draw();
+      viewVisible.draw();
+    }
+    requestAnimationFrame(rafLoop);
+  }
+  requestAnimationFrame(rafLoop);
+
+  /* 命令面板（§8.3-6：pending / ack / 失败三态） */
+  $('#scr-btnCapture').onclick = () => sendScreenCmd(FRAMES.LINK.TYPE_CMD, 0, 0, '拍照');
+  $('#scr-btnToggleVis').onclick = () => sendScreenCmd(FRAMES.LINK.TYPE_CMD, 0, 0, '切换可见光');
+  $('#scr-btnPwrCut').onclick = () => sendScreenCmd(FRAMES.LINK.TYPE_CMD, 8, 0, '断电(STOP)');
+}
+
+function setScreenStatus(text) {
+  const el = $('#scr-cmdStatus');
+  if (el) {
+    el.textContent = text;
+  }
+}
+
+/**
+ * 发一条命令帧（0x03，带 seq，200ms 超时重发 ×3）
+ * 注意：本轮设备侧没有 WS 服务（§8.6），此路径主要给演示/未来用。
+ */
+function sendScreenCmd(type, cmd, arg, label) {
+  initScreen();
+  if (!client.transport || !client.transport.isConnected || !client.transport.isConnected()) {
+    setScreenStatus(label + '：未连接');
+    return;
+  }
+  screenCmdSeq = (screenCmdSeq % 255) + 1;
+  const frame = FRAMES.packCmd(cmd, arg, screenCmdSeq);
+  setScreenStatus(label + '：发送中… seq=' + screenCmdSeq);
+
+  let attempts = 0;
+  const sendOnce = () => {
+    attempts++;
+    try {
+      if (client.transport.send instanceof Function) {
+        /* WebSerial / WS 均可直接写二进制 */
+        client.transport.send(frame);
+      } else if (client.transport.ws && client.transport.ws.readyState === 1) {
+        client.transport.ws.send(frame);
+      }
+    } catch (e) {
+      setScreenStatus(label + '：发送失败 ' + e.message);
+      return;
+    }
+    if (attempts < 3) {
+      setTimeout(() => {
+        /* 若期间收到 ack 就不重发（由 onFrame 更新状态文本） */
+        if ($('#scr-cmdStatus').textContent.indexOf('已确认') < 0 &&
+            $('#scr-cmdStatus').textContent.indexOf('被拒绝') < 0) {
+          sendOnce();
+        }
+      }, 200);
+    } else {
+      setScreenStatus(label + '：重发 3 次仍未确认');
+    }
+  };
+  sendOnce();
+}
+
+/* WebSocket 的二进制帧不走 JSON 解析，由 protocol.js 以 'binary' 事件抛出，
+ * 这里接到 frames.js 的 FrameReader（§8.3-1 一个 reader 分流） */
+client.on('binary', (u8) => {
+  feedScreenBytes(u8);
+});
+
+/* 设备连接后：把帧解析器清空，避免残留半帧 */
+client.on('connected', () => {
+  if (frameReader) {
+    frameReader.reset();
+  }
+});
+
+/* 把收到的原始字节交给 frameReader（由各传输层调用） */
+function feedScreenBytes(uint8) {
+  if (!screenInited) {
+    initScreen();
+  }
+  if (frameReader) {
+    frameReader.feed(uint8);
+  }
+}
+
+/* WebSocket 的二进制帧不走 JSON 解析，需单独挂载 */
+document.addEventListener('DOMContentLoaded', () => {
+  initScreen();
+});
+
+/* 初始日志 */
+protoLog('info', '检验台已就绪。默认 WebSocket；若无设备，可运行 `node src/mock_device.js --ws 8080 --demo` 后连 ws://127.0.0.1:8080（--demo 会自动推送演示画面）');
+protoLog('info', '画面页签：热像 0x01 (9600 B) + 可见光 0x05 (38400 B) + 状态 0x02；详见 README_13.md');
+
+</script>
+</body>
+</html>
