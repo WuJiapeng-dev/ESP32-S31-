@@ -408,12 +408,23 @@ static bool VoiceTrigger(void)
         ESP_LOGW(kTag, "[VOICE] 云端语音未就绪（需 API Key + WiFi）");
         return false;
     }
+    if (s_voice_busy) {
+        ESP_LOGW(kTag, "[VOICE] 上一句还在处理，忽略本次请求");
+        return false;
+    }
     if (s_voice_task == nullptr) {
         if (xTaskCreate(VoiceCmdTask, "voice_cmd", 8192, nullptr, 3, &s_voice_task) != pdPASS) {
             s_voice_task = nullptr;
+            ESP_LOGE(kTag, "[VOICE] 任务创建失败");
             return false;
         }
     }
+    /*
+     * 【提示词 18 §5.4 验收第 1 条】发 {"cmd":"voice"} 后串口必须出现
+     * "listening 3s"。旧实现只在 VoiceCmdTask 里静默等待，
+     * 用户看不到任何提示，无法判断到底是"没触发"还是"触发了但没识别"。
+     */
+    ESP_LOGI(kTag, "[VOICE] listening 3s ... 请现在说话（例如：断开继电器）");
     xTaskNotifyGive(s_voice_task);
     return true;
 }
@@ -1287,6 +1298,7 @@ extern "C" void app_main(void) {
         ws_server_on_config_changed(WsConfigChanged);
         ws_server_set_voice_handler(VoiceTrigger);
         ws_server_set_view_handler(ViewSwitch);
+        ws_server_set_mic_handler(cloud_voice_mic_selftest);
 
         const app_config_t *cfg = app_config_get();
 

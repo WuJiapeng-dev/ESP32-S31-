@@ -94,10 +94,15 @@ static ws_voice_fn_t s_voice_fn = NULL;
 typedef bool (*ws_view_fn_t)(bool camera);
 static ws_view_fn_t s_view_fn = NULL;
 
+/* 麦克风自检回调（由 main.cpp 注入）：不联网，只验证麦克风通路 */
+typedef bool (*ws_mic_fn_t)(void);
+static ws_mic_fn_t s_mic_fn = NULL;
+
 void ws_server_set_cmd_handler(ws_cmd_fn_t fn) { s_cmd_fn = fn; }
 void ws_server_on_config_changed(ws_cfg_fn_t fn) { s_cfg_changed_fn = fn; }
 void ws_server_set_voice_handler(ws_voice_fn_t fn) { s_voice_fn = fn; }
 void ws_server_set_view_handler(ws_view_fn_t fn) { s_view_fn = fn; }
+void ws_server_set_mic_handler(ws_mic_fn_t fn) { s_mic_fn = fn; }
 
 /* ------------------------------------------------------------------ */
 /* 极简 JSON 取值（不做完整解析，只找 key 后的值）                       */
@@ -249,6 +254,20 @@ static void handle_text(const char *js)
                           : "{\"ok\":true,\"msg\":\"display -> thermal\"}");
         } else {
             send_text("{\"ok\":false,\"msg\":\"camera not available\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "mic") == 0) {
+        /*
+         * 麦克风自检（提示词 18 §5.3 第 1 条定点验证）：
+         * 不联网、不调 ASR，只录 1 秒并把 rms/peak 打到串口。
+         * 用来把"麦克风采不到声音"和"ASR 服务失败"两类问题分开。
+         */
+        if (s_mic_fn != NULL && s_mic_fn()) {
+            send_text("{\"ok\":true,\"msg\":\"mic selftest passed (see serial log)\"}");
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"mic selftest failed (see serial log)\"}");
         }
         return;
     }

@@ -60,6 +60,9 @@ void ws_server_set_voice_handler(bool (*fn)(void));
 /** 注入显示源切换回调（true=摄像头 false=热像）；返回 false 表示摄像头不可用 */
 void ws_server_set_view_handler(bool (*fn)(bool camera));
 
+/** 注入麦克风自检回调（录 1 秒打印 rms/peak，不联网） */
+void ws_server_set_mic_handler(bool (*fn)(void));
+
 /** 是否至少有一个网站连着 */
 bool ws_server_has_client(void);
 

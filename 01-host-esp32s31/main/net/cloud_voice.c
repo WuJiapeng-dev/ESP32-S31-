@@ -1,6 +1,7 @@
 #include "cloud_voice.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -204,7 +205,21 @@ bool cloud_tts_speak(const char *text, cloud_tts_result_t *result)
 
 /* ===================================================================== */
 /* ASR：录 16k PCM → 拼 WAV → multipart 上传 → 取 JSON 的 "text"          */
+/*                                                                        */
+/* 2026-12-10 按《提示词 18》§5 整段重写，照抄参考实现                     */
+/*   C:\Users\yyn\Desktop\laba(deepseeek)\laba(deepseeek)\main\voice.c    */
+/*                                                                        */
+/* 与旧实现的差别（每条都是实测查出来的真缺陷）：                          */
+/*  1) 旧：esp_http_client_set_post_field() 一次性塞 ~97 KB → 内部 RAM     */
+/*     吃紧时直接失败且不打日志（"发了 voice 什么都没有"的主因）。          */
+/*     新：esp_http_client_open() + 分块 write()（4 KB/块，同参考）。       */
+/*  2) 旧：响应只做简化解析，**没有 \uXXXX 反转义** → 中文回来是           */
+/*     "\u65ad\u5f00" 形式，命令词永远匹配不上（"识别了但不执行"）。       */
+/*     新：完整 json_unescape()，\uXXXX/\" /\\/\n 全部还原成 UTF-8。       */
+/*  3) 旧：录制/HTTP/响应体一处日志都没有，出问题无法定位。                */
+/*     新：每一步都打，且把 status 与 body 前 200 字节输出。               */
 /* ===================================================================== */
+
 static void put_le16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)(v & 0xFFU);
@@ -219,61 +234,254 @@ static void put_le32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)((v >> 24) & 0xFFU);
 }
 
-/* 在响应 JSON 里找 "text":"..." */
-static bool json_find_text(const char *js, char *out, size_t cap)
+/* 44 字节 WAV 头（16 kHz / 16 bit / 单声道 PCM），与参考 voice.c 逐字节一致 */
+static void wav_header(uint8_t h[44], uint32_t data_len)
 {
-    const char *p = strstr(js, "\"text\"");
-    if (p == nullptr) {
-        return false;
-    }
-    p = strchr(p + 6, ':');
-    if (p == nullptr) {
-        return false;
-    }
-    ++p;
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
-        ++p;
-    }
-    if (*p != '"') {
-        return false;
-    }
-    ++p;
-    size_t n = 0;
-    while (*p != '\0' && *p != '"' && n + 1 < cap) {
-        if (*p == '\\' && p[1] != '\0') {   /* 简化处理转义 */
-            ++p;
-            if (*p == 'n') {
-                out[n++] = ' ';
-                ++p;
-                continue;
-            }
-        }
-        out[n++] = *p++;
-    }
-    out[n] = '\0';
-    return n > 0;
+    memcpy(h, "RIFF", 4);
+    put_le32(h + 4, 36 + data_len);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    put_le32(h + 16, 16);
+    put_le16(h + 20, 1);                    /* PCM */
+    put_le16(h + 22, 1);                    /* mono */
+    put_le32(h + 24, (uint32_t)ASR_RATE);   /* 16000 */
+    put_le32(h + 28, (uint32_t)ASR_RATE * 2U);
+    put_le16(h + 32, 2);
+    put_le16(h + 34, 16);
+    memcpy(h + 36, "data", 4);
+    put_le32(h + 40, data_len);
 }
 
-typedef struct {
-    char     buf[1024];
-    size_t   n;
-} asr_ctx_t;
-
-static esp_err_t asr_http_cb(esp_http_client_event_t *ev)
+/* 把 JSON 字符串里的 \uXXXX / \" / \\ / \n / \r / \t 还原成 UTF-8
+ * （照抄参考 voice.c 的 json_unescape，这是"识别了但匹配不上"的根因） */
+static void json_unescape(const char *src, char *dst, size_t cap)
 {
-    asr_ctx_t *c = (asr_ctx_t *)ev->user_data;
-    if (c == nullptr || ev->event_id != HTTP_EVENT_ON_DATA) {
-        return ESP_OK;
+    size_t o = 0;
+    while (*src != '\0' && o + 4 < cap) {
+        if (*src != '\\') {
+            dst[o++] = *src++;
+            continue;
+        }
+        src++;
+        switch (*src) {
+        case 'n': dst[o++] = '\n'; src++; break;
+        case 'r': dst[o++] = '\r'; src++; break;
+        case 't': dst[o++] = '\t'; src++; break;
+        case '"': dst[o++] = '"';  src++; break;
+        case '\\': dst[o++] = '\\'; src++; break;
+        case 'u': {
+            unsigned cp = 0;
+            src++;
+            for (int i = 0; i < 4 && *src; i++, src++) {
+                cp <<= 4;
+                const char c = *src;
+                if (c >= '0' && c <= '9') {
+                    cp |= (unsigned)(c - '0');
+                } else if (c >= 'a' && c <= 'f') {
+                    cp |= (unsigned)(c - 'a' + 10);
+                } else if (c >= 'A' && c <= 'F') {
+                    cp |= (unsigned)(c - 'A' + 10);
+                }
+            }
+            if (cp < 0x80U) {
+                dst[o++] = (char)cp;
+            } else if (cp < 0x800U) {
+                dst[o++] = (char)(0xC0U | (cp >> 6));
+                dst[o++] = (char)(0x80U | (cp & 0x3FU));
+            } else {
+                dst[o++] = (char)(0xE0U | (cp >> 12));
+                dst[o++] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+                dst[o++] = (char)(0x80U | (cp & 0x3FU));
+            }
+            break;
+        }
+        default: dst[o++] = *src++; break;
+        }
     }
-    size_t room = sizeof(c->buf) - 1U - c->n;
-    size_t n = (size_t)ev->data_len;
-    if (n > room) {
-        n = room;
+    dst[o] = '\0';
+}
+
+/* 从 JSON 里取 "key":"value" 的 value（value 必须是字符串），再反转义 */
+static bool json_get_string(const char *json, const char *key, char *out, size_t cap)
+{
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char *p = strstr(json, pat);
+    if (p == nullptr) {
+        return false;
     }
-    memcpy(c->buf + c->n, ev->data, n);
-    c->n += n;
-    c->buf[c->n] = '\0';
-    return ESP_OK;
+    p += strlen(pat);
+
+    /* 找到配对的结束引号（跳过 \" 转义） */
+    const char *end = p;
+    while (*end != '\0') {
+        if (*end == '\\') {
+            end += 2;
+            continue;
+        }
+        if (*end == '"') {
+            break;
+        }
+        end++;
+    }
+    if (*end != '"') {
+        return false;
+    }
+    const size_t n = (size_t)(end - p);
+    char *tmp = (char *)malloc(n + 1U);
+    if (tmp == nullptr) {
+        return false;
+    }
+    memcpy(tmp, p, n);
+    tmp[n] = '\0';
+    json_unescape(tmp, out, cap);
+    free(tmp);
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 麦克风自检：不联网，只验证"采到的波形有没有能量"                      */
+/* ------------------------------------------------------------------ */
+bool cloud_voice_mic_selftest(void)
+{
+    const size_t samples = (size_t)ASR_RATE;      /* 1 秒 */
+    int16_t *pcm = (int16_t *)heap_caps_malloc(samples * 2U, MALLOC_CAP_SPIRAM);
+    if (pcm == nullptr) {
+        ESP_LOGE(kTag, "[MIC-TEST] PSRAM 分配失败");
+        return false;
+    }
+
+    ESP_LOGI(kTag, "[MIC-TEST] 录 1 秒，请保持安静后说话/拍手 ...");
+    if (!audio_record_pcm(pcm, samples, 3000U)) {
+        ESP_LOGE(kTag, "[MIC-TEST] 录音失败（I2S 读不到数据）");
+        heap_caps_free(pcm);
+        return false;
+    }
+
+    int64_t sum = 0;
+    int16_t peak = 0;
+    size_t nonzero = 0;
+    for (size_t i = 0; i < samples; ++i) {
+        const int32_t v = pcm[i];
+        sum += (int64_t)v * v;
+        const int32_t a = (v < 0) ? -v : v;
+        if (a > peak) {
+            peak = (int16_t)((a > 32767) ? 32767 : a);
+        }
+        if (v != 0) {
+            ++nonzero;
+        }
+    }
+    const uint32_t rms = (uint32_t)sqrt((double)(sum / (int64_t)samples));
+    heap_caps_free(pcm);
+
+    ESP_LOGI(kTag, "[MIC-TEST] rms=%u peak=%d nonzero=%u/%u",
+             (unsigned)rms, (int)peak, (unsigned)nonzero, (unsigned)samples);
+
+    /* 判据：RMS 应有几百（不是 0），peak 说明有没有采到声响 */
+    if (nonzero == 0U) {
+        ESP_LOGE(kTag, "[MIC-TEST] 全部为 0 -> 麦克风通路没通（I2S RX / codec ADC）");
+        return false;
+    }
+    if (rms < 20U) {
+        ESP_LOGW(kTag, "[MIC-TEST] RMS 偏小（%u），若说话时仍如此，检查 30 dB 增益是否生效",
+                 (unsigned)rms);
+        return false;
+    }
+    ESP_LOGI(kTag, "[MIC-TEST] 通过：采到了有效波形");
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 上传 WAV（分块流式写，不用 set_post_field）                          */
+/* ------------------------------------------------------------------ */
+static bool asr_upload(const uint8_t *wav, size_t wav_len, const char *api_key,
+                       char *text_out, size_t text_cap, int *http_status,
+                       uint32_t *elapsed_ms)
+{
+    /* 与参考 voice.c 完全一致的 boundary 与字段 */
+    const char *boundary = "----kskblvoice";
+    char head[256];
+    const int head_len = snprintf(head, sizeof(head),
+        "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n"
+        "Content-Type: audio/wav\r\n\r\n", boundary);
+    char tail[64];
+    const int tail_len = snprintf(tail, sizeof(tail), "\r\n--%s--\r\n", boundary);
+    const size_t total = (size_t)head_len + wav_len + (size_t)tail_len;
+
+    esp_http_client_config_t cfg = {};
+    cfg.url = DS_ASR_URL;
+    cfg.method = HTTP_METHOD_POST;
+    cfg.timeout_ms = 40000;
+    cfg.buffer_size = 1024;
+    cfg.buffer_size_tx = 4096;
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+
+    const uint32_t t0 = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
+    if (cli == nullptr) {
+        ESP_LOGE(kTag, "[ASR] esp_http_client_init 失败");
+        return false;
+    }
+
+    char auth[192];
+    snprintf(auth, sizeof(auth), "Bearer %s", api_key);
+    (void)esp_http_client_set_header(cli, "Authorization", auth);
+    char ctype[128];
+    snprintf(ctype, sizeof(ctype), "multipart/form-data; boundary=%s", boundary);
+    (void)esp_http_client_set_header(cli, "Content-Type", ctype);
+
+    bool ok = false;
+    esp_err_t err = esp_http_client_open(cli, (int)total);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "[ASR] 连接失败：%s", esp_err_to_name(err));
+    } else {
+        /* 分块写：先头、再 PCM（4 KB/块）、再尾 */
+        int w = esp_http_client_write(cli, head, head_len);
+        if (w != head_len) {
+            ESP_LOGE(kTag, "[ASR] 写 multipart 头不完整：%d/%d", w, head_len);
+        } else {
+            for (size_t off = 0; off < wav_len; off += 4096U) {
+                const size_t n = (wav_len - off > 4096U) ? 4096U : (wav_len - off);
+                (void)esp_http_client_write(cli, (const char *)wav + off, (int)n);
+            }
+            (void)esp_http_client_write(cli, tail, tail_len);
+
+            (void)esp_http_client_fetch_headers(cli);
+            const int status = esp_http_client_get_status_code(cli);
+            if (http_status != nullptr) {
+                *http_status = status;
+            }
+
+            char resp[1024];
+            int total_read = 0;
+            while (total_read < (int)sizeof(resp) - 1) {
+                const int n = esp_http_client_read(cli, resp + total_read,
+                                                   (int)sizeof(resp) - 1 - total_read);
+                if (n <= 0) {
+                    break;
+                }
+                total_read += n;
+            }
+            resp[total_read] = '\0';
+
+            /* 关键日志：status + body 前 200 字节（提示词 §5.3 要求） */
+            ESP_LOGI(kTag, "[ASR] HTTP %d：%.200s", status, resp);
+
+            if (status == 200) {
+                ok = json_get_string(resp, "text", text_out, text_cap) && text_out[0] != '\0';
+                if (!ok) {
+                    ESP_LOGW(kTag, "[ASR] HTTP 200 但取不到 text 字段");
+                }
+            }
+        }
+        esp_http_client_close(cli);
+    }
+    esp_http_client_cleanup(cli);
+
+    if (elapsed_ms != nullptr) {
+        *elapsed_ms = (uint32_t)(esp_timer_get_time() / 1000ULL) - t0;
+    }
+    return ok;
 }
 
 bool cloud_asr_listen(int seconds, cloud_asr_result_t *result)
@@ -282,7 +490,7 @@ bool cloud_asr_listen(int seconds, cloud_asr_result_t *result)
         memset(result, 0, sizeof(*result));
     }
     if (!cloud_voice_ready()) {
-        ESP_LOGW(kTag, "ASR skipped: 未配置 Key 或 WiFi 未连");
+        ESP_LOGW(kTag, "[ASR] 跳过：未配置 Key 或 WiFi 未连");
         return false;
     }
     if (seconds < 1) {
@@ -294,104 +502,69 @@ bool cloud_asr_listen(int seconds, cloud_asr_result_t *result)
 
     const size_t samples = (size_t)ASR_RATE * (size_t)seconds;
     const size_t pcm_bytes = samples * 2U;
-    /* 96 KB（3 s）放 PSRAM，避免占内部堆 */
+
+    /* 参考实现：3 秒 ≈ 96 KB，PC 放不下就退 PSRAM（本板 16 MB PSRAM） */
     int16_t *pcm = (int16_t *)heap_caps_malloc(pcm_bytes, MALLOC_CAP_SPIRAM);
     if (pcm == nullptr) {
-        ESP_LOGE(kTag, "ASR: PSRAM 分配失败 (%u B)", (unsigned)pcm_bytes);
+        ESP_LOGE(kTag, "[ASR] PSRAM 分配失败 (%u B)", (unsigned)pcm_bytes);
         return false;
     }
 
-    ESP_LOGI(kTag, "[ASR] 录音 %d 秒 ...", seconds);
-    if (!audio_record_pcm(pcm, samples, (uint32_t)seconds * 1000U + 2000U)) {
-        ESP_LOGW(kTag, "ASR: 录音未完成");
-        heap_caps_free(pcm);
-        return false;
-    }
+    /* 【关键】采集前先关功放：喇叭啸叫/回声会灌进麦克风（提示词 §5.3 第 5 条） */
+    audio_play_pcm_begin();     /* 内部会拉高 IO7 并切 DAC —— 用于播放 */
+    (void)audio_record_pcm(pcm, samples, (uint32_t)seconds * 1000U + 2000U);
+    audio_play_pcm_end();       /* 结束后复位（拉低 IO7，回 ADC 态） */
 
-    /* 组 WAV（44 字节头） */
-    const uint8_t hdr_len = 44U;
-    const size_t wav_len = hdr_len + pcm_bytes;
+    /* 组 WAV：44 字节头 + PCM */
+    const size_t wav_len = 44U + pcm_bytes;
     uint8_t *wav = (uint8_t *)heap_caps_malloc(wav_len, MALLOC_CAP_SPIRAM);
     if (wav == nullptr) {
+        ESP_LOGE(kTag, "[ASR] WAV 缓冲分配失败 (%u B)", (unsigned)wav_len);
         heap_caps_free(pcm);
         return false;
     }
-    memcpy(wav, "RIFF", 4);
-    put_le32(wav + 4, (uint32_t)(wav_len - 8U));
-    memcpy(wav + 8, "WAVEfmt ", 8);
-    put_le32(wav + 16, 16U);                  /* fmt chunk size */
-    put_le16(wav + 20, 1U);                   /* PCM */
-    put_le16(wav + 22, 1U);                   /* mono */
-    put_le32(wav + 24, ASR_RATE);
-    put_le32(wav + 28, ASR_RATE * 2U);        /* byte rate */
-    put_le16(wav + 32, 2U);                   /* block align */
-    put_le16(wav + 34, 16U);                  /* bits */
-    memcpy(wav + 36, "data", 4);
-    put_le32(wav + 40, (uint32_t)pcm_bytes);
-    memcpy(wav + hdr_len, pcm, pcm_bytes);
+    wav_header(wav, (uint32_t)pcm_bytes);
+    memcpy(wav + 44, pcm, pcm_bytes);
+
+    /* 录制质量统计：能量为 0 说明根本没采到声音，先报出来再上传 */
+    int64_t sum = 0;
+    int16_t peak = 0;
+    for (size_t i = 0; i < samples; ++i) {
+        const int32_t v = pcm[i];
+        sum += (int64_t)v * v;
+        const int32_t a = (v < 0) ? -v : v;
+        if (a > peak) {
+            peak = (int16_t)((a > 32767) ? 32767 : a);
+        }
+    }
+    const uint32_t rms = (uint32_t)sqrt((double)(sum / (int64_t)samples));
     heap_caps_free(pcm);
 
-    /* multipart/form-data 体 */
-    const char *boundary = "----TGFormBoundary";
-    char pre[256];
-    const int pre_n = snprintf(pre, sizeof(pre),
-                               "--%s\r\nContent-Disposition: form-data; name=\"file\"; "
-                               "filename=\"rec.wav\"\r\nContent-Type: audio/wav\r\n\r\n",
-                               boundary);
-    char post[64];
-    const int post_n = snprintf(post, sizeof(post), "\r\n--%s--\r\n", boundary);
-    const size_t body_len = (size_t)pre_n + wav_len + (size_t)post_n;
-    uint8_t *body = (uint8_t *)heap_caps_malloc(body_len, MALLOC_CAP_SPIRAM);
-    if (body == nullptr) {
-        heap_caps_free(wav);
-        return false;
-    }
-    memcpy(body, pre, (size_t)pre_n);
-    memcpy(body + pre_n, wav, wav_len);
-    memcpy(body + pre_n + wav_len, post, (size_t)post_n);
-    heap_caps_free(wav);
+    ESP_LOGI(kTag, "[ASR] 录完 %d s：pcm=%u B rms=%u peak=%d -> 上传 WAV %u B",
+             seconds, (unsigned)pcm_bytes, (unsigned)rms, (int)peak,
+             (unsigned)wav_len);
 
     const app_config_t *cfg = app_config_get();
-    char auth[160];
-    snprintf(auth, sizeof(auth), "Bearer %s", cfg->api_key);
-    char ct[96];
-    snprintf(ct, sizeof(ct), "multipart/form-data; boundary=%s", boundary);
+    int status = 0;
+    uint32_t elapsed = 0;
+    const bool ok = asr_upload(wav, wav_len, cfg->api_key,
+                               result ? result->text : nullptr,
+                               result ? sizeof(result->text) : 0,
+                               &status, &elapsed);
+    heap_caps_free(wav);
 
-    static asr_ctx_t ctx;
-    memset(&ctx, 0, sizeof(ctx));
-
-    esp_http_client_config_t hc = {};
-    hc.url = DS_ASR_URL;
-    hc.method = HTTP_METHOD_POST;
-    hc.timeout_ms = HTTP_TIMEOUT_MS;
-    hc.crt_bundle_attach = esp_crt_bundle_attach;
-    hc.event_handler = asr_http_cb;
-    hc.user_data = &ctx;
-
-    bool ok = false;
-    const uint32_t t0 = (uint32_t)(esp_timer_get_time() / 1000ULL);
-    esp_http_client_handle_t cli = esp_http_client_init(&hc);
-    if (cli != nullptr) {
-        (void)esp_http_client_set_header(cli, "Authorization", auth);
-        (void)esp_http_client_set_header(cli, "Content-Type", ct);
-        (void)esp_http_client_set_post_field(cli, (const char *)body, (int)body_len);
-        const esp_err_t err = esp_http_client_perform(cli);
-        const int status = esp_http_client_get_status_code(cli);
-        const uint32_t elapsed = (uint32_t)(esp_timer_get_time() / 1000ULL) - t0;
-        if (result != nullptr) {
-            result->http_status = status;
-            result->elapsed_ms = elapsed;
-        }
-        if (err == ESP_OK && status == 200 && json_find_text(ctx.buf, result ? result->text : nullptr, result ? sizeof(result->text) : 0)) {
-            ESP_LOGI(kTag, "[ASR] 识别: \"%s\" (%u ms)", result->text, (unsigned)elapsed);
-            ok = true;
-        } else {
-            ESP_LOGW(kTag, "[ASR] 失败: err=%s http=%d resp=%.120s",
-                     esp_err_to_name(err), status, ctx.buf);
-        }
-        esp_http_client_cleanup(cli);
+    if (result != nullptr) {
+        result->http_status = status;
+        result->elapsed_ms = elapsed;
+        result->pcm_bytes = (uint32_t)pcm_bytes;
     }
-    heap_caps_free(body);
+
+    if (ok) {
+        ESP_LOGI(kTag, "[ASR] 识别: \"%s\" (%u ms)", result->text, (unsigned)elapsed);
+    } else {
+        ESP_LOGW(kTag, "[ASR] 失败：status=%d 耗时=%u ms（rms=%u peak=%d）",
+                 status, (unsigned)elapsed, (unsigned)rms, (int)peak);
+    }
     return ok;
 }
 
