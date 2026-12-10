@@ -38,6 +38,7 @@ TARGETS = [
     ("docs/WiFi联网与网站使用.md", "WiFi联网与网站使用"),
     ("docs/功能清单.md", "功能清单"),
     ("docs/云端语音与标定快照.md", "云端语音与标定快照"),
+    ("docs/使用与配置手册.md", "使用与配置手册"),
     ("docs/提示词/00-索引.md", "00-阅读索引"),
     # 各模块 README
     ("01-host-esp32s31/main/recog/README_01.md", "README_01"),
