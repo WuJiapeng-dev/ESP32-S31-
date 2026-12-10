@@ -171,18 +171,34 @@
 <!-- ================= 命令台 ================= -->
 <section class="panel" id="panel-commands">
   <div class="card">
-    <h2>13 条语音命令等效按钮（高危需二次确认）</h2>
+    <h2>语音入口（2026-12-10 新增）</h2>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <button class="primary" id="btnVoice" style="font-size:15px;padding:12px 20px">🎤 说话（3 秒）</button>
+      <button id="btnMicTest">麦克风自检（不联网）</button>
+      <button id="btnUnlock">解除报警锁定</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">
+      点「说话」后 3 秒内说命令词（如：断开继电器）。串口应出现
+      <code>[VOICE] listening 3s</code> 与 <code>[ASR] 识别: "..."</code>。
+      「麦克风自检」不联网，只录 1 秒并在串口打印 <code>rms/peak</code>，用于判断麦克风通路是否正常。
+    </p>
+  </div>
+  <div class="card">
+    <h2>13 个快捷按钮（映射到新固件 12 条命令，高危需二次确认）</h2>
     <div class="cmdgrid" id="cmdGrid"></div>
+    <p class="muted" style="margin:8px 0 0">
+      灰色「未接通」的三项（重新识别 / 保存元件地图 / 确认）当前固件未实现，点击只会发送 stats。
+    </p>
   </div>
   <div class="card">
     <h2>自定义 JSON 发送</h2>
     <div class="row">
       <textarea id="jsonInput" rows="3" style="flex:1" class="mono"
-        placeholder='{"cmd":"set_threshold","key":"thr_warn","value":70}'></textarea>
+        placeholder='{"cmd":"stats"}'></textarea>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="primary" id="btnSendJson">发送</button>
-      <span class="muted" id="jsonHint">seq 与 ack 会在协议日志中显示</span>
+      <span class="muted" id="jsonHint">新固件 12 条命令直发，不回 seq/ack；设备返回 {"ok":true} 或 {"stats":{...}}</span>
     </div>
   </div>
   <div class="card">
@@ -192,26 +208,41 @@
   </div>
 </section>
 
-<!-- ================= 画面（提示词16 §8：热像 + 可见光同屏） ================= -->
+<!-- ================= 画面（2026-12-10：按提示词 18 §6 如实标注） ================= -->
 <section class="panel" id="panel-screen">
+  <div class="card" id="screenNoticeCard">
+    <h2>⚠ 本固件不支持网页看图</h2>
+    <p style="margin:6px 0 0">
+      当前固件（<code>thermal_guard_s31_full</code>，2026-12-10 版）的实时画面
+      <strong>只走 UART 发给 STM32，由 STM32 驱动屏幕显示</strong>；
+      WiFi/WebSocket 通道<strong>只推送状态 JSON，不推送 0x01/0x05 二进制图像帧</strong>。
+    </p>
+    <p style="margin:8px 0 0">
+      因此本页签<strong>不会有图像</strong>——这是已知限制，不是故障。
+      看实时热像请看 <strong>STM32 屏幕</strong>；本页签可用于确认连接与状态。
+    </p>
+    <p class="muted" style="margin:10px 0 0">
+      若后续固件实现"WebSocket 推 0x01 帧"，本页签会自动恢复显示，无需改网页。
+      下方画布保留但会保持黑屏。
+    </p>
+  </div>
   <div class="card">
-    <h2>实时画面（热像 0x01 / 可见光 0x05，同一个 reader 分流）</h2>
+    <h2>实时画面（保留位，当前固件不推帧）</h2>
     <div class="grid2">
       <div>
-        <div class="muted" style="margin-bottom:6px">热像 80×60 → 320×240（0x01）</div>
+        <div class="muted" style="margin-bottom:6px">热像 80×60 → 320×240（0x01）— 当前无数据</div>
         <canvas id="cvThermal" width="320" height="240"
                 style="width:100%;max-width:520px;image-rendering:auto;background:#000;border-radius:6px;border:1px solid var(--line)"></canvas>
       </div>
       <div>
-        <div class="muted" style="margin-bottom:6px">可见光 160×120 → 480×360（0x05）</div>
+        <div class="muted" style="margin-bottom:6px">可见光 160×120 → 480×360（0x05）— 当前无数据</div>
         <canvas id="cvVisible" width="480" height="360"
                 style="width:100%;max-width:520px;image-rendering:auto;background:#000;border-radius:6px;border:1px solid var(--line)"></canvas>
       </div>
     </div>
     <p class="muted" style="margin-top:10px">
-      带宽账：链路 4.5 Mbps ≈ 562 kB/s；单帧可见光 38400 B ≈ 68 ms（理论上限 14 fps）；
-      与热像同开时一帧组 48000 B，实际封顶 10 fps 左右。
-      可见光同开时固件侧降到 ≤5 fps（§8.7 并发红线）。
+      历史说明：旧契约设计过 0x01 热像帧 / 0x05 可见光帧经同一 reader 分流，
+      带宽账为 4.5 Mbps ≈ 562 kB/s、可见光单帧 38400 B。当前固件未实现该推流。
     </p>
   </div>
 

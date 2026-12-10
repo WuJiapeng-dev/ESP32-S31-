@@ -123,21 +123,45 @@ client.on('ack', (m) => {
 let pendingDangerous = null;
 
 function buildCommandGrid() {
+  /*
+   * 2026-12-10 改（提示词 18 §4）：按钮改用新固件 12 条命令映射。
+   *
+   * 旧：PROTOCOL.VOICE_COMMANDS 的 13 条 → client.voiceCommand(id)
+   *     → 发 arm/disarm/motor_on/motor_off/shutdown 等旧命令 → 设备不认 → ack timeout。
+   * 新：PROTOCOL.NEW_FW_BUTTONS 的 13 个按钮 → client.pressButton(id)
+   *     → 直发 relay/motor/move/stop/dock，不等 ack。
+   *     其中「重新识别/保存地图/确认」新固件未接通 → 按钮置灰并注明。
+   */
   const g = $('#cmdGrid');
-  PROTOCOL.VOICE_COMMANDS.forEach((vc) => {
+  g.innerHTML = '';
+  PROTOCOL.NEW_FW_BUTTONS.forEach((bdef) => {
     const b = document.createElement('button');
-    b.className = vc.dangerous ? 'hi' : '';
-    b.innerHTML = `<span class="id">#${vc.id}</span>${esc(vc.text)}${vc.dangerous ? ' ⚠' : ''}`;
+    b.className = bdef.dangerous ? 'hi' : '';
+    b.dataset.btnId = bdef.id;
+    b.innerHTML = `${esc(bdef.label)}${bdef.dangerous ? ' ⚠' : ''}` +
+                  (bdef.unsupported ? ' <span style="opacity:.55">(未接通)</span>' : '');
+    if (bdef.unsupported) {
+      b.title = '新固件未接通该功能，点击只会发送 stats';
+      b.style.opacity = '0.6';
+    }
     b.onclick = async () => {
       try {
-        const r = await client.voiceCommand(vc.id);
+        const r = await client.pressButton(bdef.id);
         if (r && r.needsConfirm) {
           pendingDangerous = r;
-          $('#modalText').textContent = `即将执行「${vc.text}」。`;
+          $('#modalText').textContent = `即将执行「${bdef.label}」。`;
           $('#modal').classList.add('show');
+          return;
+        }
+        if (r && r.ok === false) {
+          protoLog('warn', `${bdef.label}：${r.msg || '被设备拒绝'}`);
+        } else if (r) {
+          protoLog('ok', `${bdef.label}：${r.msg || '已下发'}`);
+        } else {
+          protoLog('warn', `${bdef.label}：3 秒内无响应（设备可能未连接或固件不匹配）`);
         }
       } catch (e) {
-        protoLog('error', `${vc.text} 失败：${e.message}`);
+        protoLog('error', `${bdef.label} 失败：${e.message}`);
       }
     };
     g.appendChild(b);
@@ -153,23 +177,76 @@ $('#modalCancel').onclick = () => {
 $('#modalOk').onclick = async () => {
   $('#modal').classList.remove('show');
   try {
-    await client.confirmDangerous();
-    protoLog('ok', '高危命令已确认执行');
+    const r = await client.confirmNew();
+    protoLog('ok', '高危命令已确认执行' + (r && r.msg ? '：' + r.msg : ''));
   } catch (e) {
     protoLog('error', '确认执行失败：' + e.message);
+  }
+};
+
+/* 语音入口（提示词 18 §6：必须是一个明确按钮，不靠用户敲 JSON） */
+$('#btnVoice').onclick = async () => {
+  protoLog('info', '🎤 已发送 voice，请在 3 秒内说话（例如：断开继电器）');
+  try {
+    const r = await client.voice();
+    if (r && r.ok) {
+      protoLog('ok', '设备已开始收音：' + (r.msg || 'listening 3s'));
+    } else {
+      protoLog('error', '语音未启动：' + (r && r.msg ? r.msg : '无响应'));
+    }
+  } catch (e) {
+    protoLog('error', 'voice 失败：' + e.message);
+  }
+};
+
+/* 麦克风自检（不联网，只验证麦克风通路） */
+$('#btnMicTest').onclick = async () => {
+  protoLog('info', '麦克风自检中，请看串口 [MIC-TEST] 行…');
+  try {
+    const r = await client.micTest();
+    protoLog(r && r.ok ? 'ok' : 'warn', '自检结果：' + (r && r.msg ? r.msg : '无响应'));
+  } catch (e) {
+    protoLog('error', 'mic 自检失败：' + e.message);
+  }
+};
+
+/* 解除报警锁定 */
+$('#btnUnlock').onclick = async () => {
+  try {
+    const r = await client.unlock();
+    protoLog(r && r.ok ? 'ok' : 'warn', '解除锁定：' + (r && r.msg ? r.msg : '无响应'));
+  } catch (e) {
+    protoLog('error', 'unlock 失败：' + e.message);
   }
 };
 
 $('#btnSendJson').onclick = async () => {
   let msg;
   try { msg = JSON.parse($('#jsonInput').value); } catch (e) { protoLog('error', 'JSON 解析失败：' + e.message); return; }
-  const cmd = msg.cmd;
-  if (!PROTOCOL.JSON_CMDS.includes(cmd)) {
-    protoLog('warn', `命令 "${cmd}" 不在 §11.1 契约的 19 条内，仍将发送（设备可能拒绝）`);
+
+  /*
+   * 2026-12-10 改：12 条新命令走直发（不进 RequestTracker、不等 ack）；
+   * 其余命令仍走旧 call() 并给出明确警告。
+   */
+  if (PROTOCOL.NEW_FW_CMDS.includes(msg.cmd)) {
+    try {
+      const r = await client.sendNew(msg);
+      if (r === null) {
+        protoLog('warn', `${msg.cmd}：3 秒内无响应`);
+      } else {
+        protoLog(r.ok === false ? 'warn' : 'ok',
+                 `${msg.cmd}：${r.msg || (r.stats ? 'stats 已返回' : JSON.stringify(r))}`);
+      }
+    } catch (e) {
+      protoLog('error', `${msg.cmd} 失败：${e.message}`);
+    }
+    return;
   }
+
+  protoLog('warn', `命令 "${msg.cmd}" 不是新固件的 12 条（手册 §5.3），将按旧协议发送，很可能超时`);
   const args = { ...msg };
   delete args.cmd;
-  try { await client.call(cmd, args); } catch (e) { protoLog('error', `${cmd} 失败：${e.message}`); }
+  try { await client.call(msg.cmd, args); } catch (e) { protoLog('error', `${msg.cmd} 失败：${e.message}`); }
 };
 
 /* ===================================================================== */
@@ -210,10 +287,24 @@ client.on('heatmap', (hm) => {
   ctx.putImageData(img, 0, 0);
 });
 
-$('#btnThermalInit').onclick = () => client.call('thermal_init').catch((e) => protoLog('error', e.message));
+/*
+ * 2026-12-10 改（提示词 18 §4）：
+ * thermal_init / get_thermal_cfg / thermal_calib 都是旧固件命令，新固件不认，
+ * 改为发 {"cmd":"stats"} —— 热像状态（t_max / frames / fps / ffc）从 stats 里读。
+ */
+$('#btnThermalInit').onclick = async () => {
+  const s = await client.stats().catch((e) => { protoLog('error', e.message); return null; });
+  if (s) protoLog('ok', `热像状态：t_max=${s.t_max}℃ frames=${s.frames} fps=${s.fps} ffc=${s.ffc}`);
+  else protoLog('warn', 'stats 无响应');
+};
 $('#btnThermalInit2').onclick = $('#btnThermalInit').onclick;
-$('#btnThermalCfg').onclick = () => client.callAndWait('get_thermal_cfg', 'thermal').then((t) => protoLog('ok', `热成像配置：${JSON.stringify(t)}`)).catch((e) => protoLog('error', e.message));
-$('#btnThermalCalib').onclick = () => client.thermalCalib().then(() => protoLog('ok', 'FFC 校准已触发')).catch((e) => protoLog('warn', e.message));
+$('#btnThermalCfg').onclick = $('#btnThermalInit').onclick;
+/* FFC 在新固件里是自动的（上电 + 周期），按钮改为显示 ffc 状态 */
+$('#btnThermalCalib').onclick = async () => {
+  const s = await client.stats().catch(() => null);
+  if (s) protoLog(s.ffc === 1 ? 'ok' : 'warn', `FFC 状态：${s.ffc === 1 ? '已完成（自动）' : '未完成/进行中'}`);
+  else protoLog('warn', 'stats 无响应');
+};
 
 /* ===================================================================== */
 /* 7. 日志与快照                                                         */
