@@ -11,6 +11,7 @@ idf_component_register(
         "${MAIN_DIR}/net/ws_server.c"
         "${MAIN_DIR}/net/storage.c"
         "${MAIN_DIR}/net/cloud_voice.c"
+        "${MAIN_DIR}/net/view_bridge.cpp"
         "${MAIN_DIR}/../tools/calib/calibrate.c"
         "${MAIN_DIR}/thermal/thermal_optics.c"
         "${MAIN_DIR}/judge/judge.c"

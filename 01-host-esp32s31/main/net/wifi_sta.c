@@ -165,20 +165,22 @@ bool wifi_ap_start(const char *ap_pass)
         return true;
     }
 
-    /* 若 STA 未曾初始化，这里补齐网络底座与 WiFi 初始化 */
+    /*
+     * 【2026-12-10 修复 ESP_ERR_NO_MEM】
+     *
+     * 原实现：若 STA 启动失败（s_started=false），这里会**再次**调用
+     * esp_wifi_init() —— 实机日志：
+     *   E wifi_init: Failed to deinit Wi-Fi (0x3001)
+     *   E WIFI: esp_wifi_init: ESP_ERR_NO_MEM
+     *   W wifi:malloc buffer fail / Expected to init 10 rx buffer, actual is 0
+     * 二次初始化把内部 RAM 耗尽，WiFi 彻底起不来。
+     *
+     * 现在：WiFi 驱动只允许由 wifi_sta_start()（或首次调用者）初始化一次，
+     *       这里仅复用已初始化的驱动去配 AP。
+     */
     if (!s_started) {
-        ESP_ERROR_CHECK(esp_netif_init());
-        esp_err_t e = esp_event_loop_create_default();
-        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
-            ESP_LOGE(kTag, "event loop: %s", esp_err_to_name(e));
-            return false;
-        }
-        wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
-        e = esp_wifi_init(&ic);
-        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
-            ESP_LOGE(kTag, "esp_wifi_init: %s", esp_err_to_name(e));
-            return false;
-        }
+        ESP_LOGW(kTag, "AP 启动失败：WiFi 驱动未初始化（应由 wifi_sta_start 先初始化）");
+        return false;
     }
 
     if (esp_netif_create_default_wifi_ap() == NULL) {

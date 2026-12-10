@@ -998,10 +998,37 @@ static void th_stream_task(void *arg)
     usb_transfer_t *tr = NULL;
     esp_err_t err;
 
-    err = usb_host_transfer_alloc(STREAM_CHUNK, 0, &tr);
-    if (err != ESP_OK || tr == NULL) {
-        ESP_LOGE(TAG, "分配 EP 0x81 transfer 失败");
-        return;
+    /*
+     * 【2026-12-10 健壮性修复：任务绝不允许 return】
+     *
+     * 实测崩溃：
+     *   E THERMAL: 分配 EP 0x81 transfer 失败
+     *   FreeRTOS: Task "img_stream" should not return, Aborting now!
+     *   rst:0xc (SW_CPU_RESET)                      ← 无限复位循环
+     *
+     * 原因：WiFi 提前初始化后内部 RAM 变紧（esp_wifi_init 需要连续内部 RAM），
+     *   usb_host_transfer_alloc() 可能失败；原实现在失败/传输错误时直接
+     *   return 或 break 出函数 → FreeRTOS 判定任务非法返回 → abort → 复位。
+     *
+     * 现在：分配失败重试（1 s 一次，最多 30 次）；传输失败不退出，延时重试；
+     *   彻底失败时进入"永久挂起循环"（不返回、不 abort），
+     *   让看门狗以外的一切照常跑，屏幕/保护链不受影响。
+     */
+    for (int attempt = 0; attempt < 30; ++attempt) {
+        err = usb_host_transfer_alloc(STREAM_CHUNK, 0, &tr);
+        if (err == ESP_OK && tr != NULL) {
+            break;
+        }
+        tr = NULL;
+        ESP_LOGW(TAG, "分配 EP 0x81 transfer 失败（第 %d 次），1 s 后重试: %s",
+                 attempt + 1, esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (tr == NULL) {
+        ESP_LOGE(TAG, "EP 0x81 transfer 始终分配失败 -> 取流任务挂起（不返回，避免 abort）");
+        for (;;) {
+            vTaskDelay(pdMS_TO_TICKS(5000));
+        }
     }
 
     tr->device_handle    = ctx->dev_hdl;
@@ -1012,15 +1039,27 @@ static void th_stream_task(void *arg)
 
     ESP_LOGI(TAG, "EP 0x81 取流任务已启动");
 
+    uint32_t fail_streak = 0;
     while (!ctx->stream_stop) {
         tr->num_bytes        = STREAM_CHUNK;
         tr->actual_num_bytes = 0;
 
         err = th_submit_and_wait(tr, &s_stream_res);
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "EP 0x81 传输失败，停止取流");
-            break;
+            /* 不退出：传输失败多为内存/总线瞬时问题，退避后重试 */
+            ++fail_streak;
+            if (fail_streak == 1U || (fail_streak % 20U) == 0U) {
+                ESP_LOGW(TAG, "EP 0x81 传输失败（连续 %u 次）: %s，重试中",
+                         (unsigned)fail_streak, esp_err_to_name(err));
+            }
+            vTaskDelay(pdMS_TO_TICKS(50));
+            if (fail_streak > 200U) {
+                ESP_LOGE(TAG, "EP 0x81 连续失败过多 -> 停止取流并挂起（不返回）");
+                break;
+            }
+            continue;
         }
+        fail_streak = 0;
         if (s_stream_res.actual_num_bytes > 0) {
             static uint32_t chunks;
             if ((++chunks % 50u) == 1u) {
@@ -1033,6 +1072,11 @@ static void th_stream_task(void *arg)
 
     usb_host_transfer_free(tr);
     ctx->stream_stop = true;
+
+    /* 收尾后也必须挂住，绝不 return（FreeRTOS 任务返回会 abort） */
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+    }
 }
 
 /* ---------------- 帧回调：FFC + 更新最新帧 ---------------- */

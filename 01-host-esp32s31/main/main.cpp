@@ -103,6 +103,7 @@
 #include "net/ws_server.h"
 #include "net/storage.h"
 #include "net/cloud_voice.h"
+#include "net/view_bridge.h"
 #include "calibrate.h"   /* 模块 09：4 点仿射最小二乘 + NVS 存取 */
 #include "thermal_optics.h"
 #include "uart_link.h"
@@ -390,6 +391,16 @@ static void VoiceCmdTask(void *)
 
 static TaskHandle_t s_voice_task = nullptr;
 
+/* 网站切换屏幕显示源：{"cmd":"view","src":"camera"|"thermal"} */
+static bool ViewSwitch(bool camera)
+{
+    if (camera && !view_bridge_camera_ok()) {
+        ESP_LOGW(kTag, "view switch: 摄像头不可用（未插模组或初始化失败）");
+        return false;
+    }
+    view_bridge_set_source(camera ? VIEW_SRC_CAMERA : VIEW_SRC_THERMAL);
+    return true;
+}
 /** 触发一次语音指令识别（非阻塞，立即返回） */
 static bool VoiceTrigger(void)
 {
@@ -807,13 +818,27 @@ static void AppTask(void *) {
             /* 帧龄：用"帧计数是否还在变"来判断，比时间戳更贴合新模块 */
             static uint32_t s_last_spot_frames = 0;
             static uint32_t s_spot_last_change_ms = 0;
+            /*
+             * 【2026-12-10 修复启动误 CUTOFF】
+             * 热像由独立任务异步启动，AppTask 可能先于首帧运行。此时
+             * s_spot_last_change_ms==0 → frame_age=0xFFFFFFFF → 立刻判断流 → CUTOFF 闩锁。
+             * 实测：烧录后 state=CUTOFF 而热像其实 14.5fps 正常。
+             * 现在开机给 15 s 预热宽限：未收到任何帧时不判断流；收到帧后按常规判据。
+             */
+            static const uint32_t kBootMs = now;
+            static bool s_first_frame_seen = false;
             if (spot.frames != s_last_spot_frames) {
                 s_last_spot_frames = spot.frames;
                 s_spot_last_change_ms = now;
+                s_first_frame_seen = true;
             }
+            constexpr uint32_t kThermalWarmupMs = 15000U;
+            const bool warming_up = (!s_first_frame_seen) &&
+                                    ((now - kBootMs) < kThermalWarmupMs);
+
             const uint32_t frame_age =
                 (s_spot_last_change_ms == 0U) ? 0xFFFFFFFFU : (now - s_spot_last_change_ms);
-            g_frame_age_ms = frame_age;
+            g_frame_age_ms = warming_up ? 0U : frame_age;
 
             if (spot.valid && frame_age <= kThermalStaleMs) {
                 hotspot_t hs = {};
@@ -844,7 +869,7 @@ static void AppTask(void *) {
              */
             static bool s_link_fault_active = false;
             static uint32_t s_link_fault_last_ms = 0;
-            if (frame_age > kThermalStaleMs) {
+            if (!warming_up && frame_age > kThermalStaleMs) {
                 const bool first_fault = !s_link_fault_active;
                 if (first_fault || (now - s_link_fault_last_ms) >= 5000U) {
                     s_link_fault_active = true;
@@ -1001,6 +1026,37 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "config init -> %s (ssid=%s)",
              cfg_ok ? "NVS OK" : "RAM ONLY", app_config_get()->ssid);
 
+    /*
+     * 1b) WiFi 必须**最先**启动（2026-12-10 修复 ESP_ERR_NO_MEM）
+     *
+     * 【实机问题】原顺序把 WiFi 放在最后，结果：
+     *   I (1981) wifi:wifi driver task: ...
+     *   W (2150) wifi:malloc buffer fail
+     *   E (2160) wifi:Expected to init 10 rx buffer, actual is 0
+     *   E (2051) WIFI: esp_wifi_init: ESP_ERR_NO_MEM
+     * 原因：esp_wifi_init() 需要连续的**内部 RAM**（不能用 PSRAM），
+     *   而热像(USB Host DMA)/音频(I2S DMA)/TF 在初始化后已占掉大量内部 RAM。
+     *
+     * 【修复】把 WiFi 初始化提到任何外设初始化之前；APSTA 双模：
+     *   · STA 连路由器（正常情况，IP 由 DHCP 分配）
+     *   · AP 热点兜底 ThermalGuard-AP（无路由器/密码错时仍能进网站改配置）
+     * 仍遵守铁律：WiFi 失败只影响网站，热像/保护链/屏幕照常。
+     */
+    {
+        const app_config_t *wcfg = app_config_get();
+        if (wifi_sta_start(wcfg->ssid, wcfg->pass)) {
+            ESP_LOGI(kTag, "WiFi STA start requested (ssid=%s)", wcfg->ssid);
+        } else {
+            ESP_LOGW(kTag, "WiFi STA start FAILED -> 依赖 AP 兜底");
+        }
+        if (wifi_ap_start(APP_CFG_AP_PASS)) {
+            ESP_LOGI(kTag, "AP fallback ACTIVE (SSID=%s) -> http://192.168.4.1/",
+                     APP_CFG_AP_SSID);
+        } else {
+            ESP_LOGW(kTag, "AP start failed -> 无路由器时将无法访问网站");
+        }
+    }
+
     /* 2) 事件队列 + HAL 注入 + 状态机 */
     app_evt_queue_init(&g_q);
     InstallHal();
@@ -1110,6 +1166,20 @@ extern "C" void app_main(void) {
         }
     }
 
+    /*
+     * 7b) 屏幕显示桥（2026-12-10 新增）
+     *
+     * 板上 STM32 跑的是本工程 UART 版固件，只认 0x01 热像帧（80×60 RGB565）。
+     * 热像已改走 SPI，因此这里把热像/摄像头画面统一转成 0x01 帧经 UART 发给
+     * STM32 —— **STM32 无需改动即可出图**。
+     * 摄像头画面复用同一条通道：正确 RGB565，颜色不被伪彩污染。
+     */
+    if (view_bridge_start()) {
+        ESP_LOGI(kTag, "display bridge ACTIVE (thermal SPI + UART 0x01 bridge)");
+    } else {
+        ESP_LOGW(kTag, "display bridge failed -> 屏幕可能无图（保护链不受影响）");
+    }
+
     /* 8) 语音服务 */
     if (audio_service_init()) {
         (void)audio_service_start();
@@ -1216,35 +1286,18 @@ extern "C" void app_main(void) {
         ws_server_set_cmd_handler(WsCmdHandler);
         ws_server_on_config_changed(WsConfigChanged);
         ws_server_set_voice_handler(VoiceTrigger);
+        ws_server_set_view_handler(ViewSwitch);
 
         const app_config_t *cfg = app_config_get();
 
         /*
-         * 2026-12-08 新增：APSTA 双模 + AP 兜底
-         *
-         * 以前只开 STA：一旦路由器连不上（密码错 / 只有 5G / 没路由器），
-         * 网站就彻底用不了，用户也没法通过网站把 WiFi 改回来——死锁。
-         *
-         * 现在：
-         *   1) STA 先连（正常情况走这条，IP 由路由器分配）
-         *   2) 同时起 AP 热点 ThermalGuard-AP / tg12345678
-         *      → 手机连它打开 http://192.168.4.1/ 一定能进网站
-         *      → 在网站里用 {"cmd":"wifi",...} 把 STA 账号改对
-         * 两套共用同一个 HTTP/WS 服务端，网站代码不用改。
-         *
-         * 仍遵守铁律：WiFi/AP 失败只影响网站，热像/保护链/屏幕照常。
+         * WiFi 已在 app_main 开头（1b 步）启动 —— 见那里的详细说明。
+         * 原因：esp_wifi_init() 需要**连续的内部 RAM**，而热像/USB Host/音频
+         * 在初始化后会占掉大量内部 RAM，导致 WiFi 初始化报 ESP_ERR_NO_MEM
+         * （实测：wifi:malloc buffer fail → Expected to init 10 rx buffer, actual is 0）。
+         * 因此 WiFi 必须**先初始化**，再启动其余外设。
          */
-        const bool sta_ok = wifi_sta_start(cfg->ssid, cfg->pass);
-        if (!sta_ok) {
-            ESP_LOGW(kTag, "STA not started (no SSID?) -> 依赖 AP 兜底");
-        }
-        /* AP 总是开：连不上路由器时的唯一入口 */
-        if (wifi_ap_start(APP_CFG_AP_PASS)) {
-            ESP_LOGI(kTag, "AP fallback ACTIVE (SSID=%s) -> http://192.168.4.1/",
-                     APP_CFG_AP_SSID);
-        } else {
-            ESP_LOGW(kTag, "AP start failed -> 无路由器时将无法访问网站");
-        }
+        (void)cfg;
 
         if (ws_server_start(80)) {
             ESP_LOGI(kTag, "web server on port 80 (STA: http://<路由器分配的IP>/ , "

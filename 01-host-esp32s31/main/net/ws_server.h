@@ -57,6 +57,9 @@ void ws_server_on_config_changed(void (*fn)(void));
 /** 注入语音触发回调（网站发 cmd=voice 时执行"听一句识别"） */
 void ws_server_set_voice_handler(bool (*fn)(void));
 
+/** 注入显示源切换回调（true=摄像头 false=热像）；返回 false 表示摄像头不可用 */
+void ws_server_set_view_handler(bool (*fn)(bool camera));
+
 /** 是否至少有一个网站连着 */
 bool ws_server_has_client(void);
 

@@ -90,9 +90,14 @@ static ws_cfg_fn_t s_cfg_changed_fn = NULL;
 typedef bool (*ws_voice_fn_t)(void);
 static ws_voice_fn_t s_voice_fn = NULL;
 
+/* 显示源切换回调（由 main.cpp 注入）：true=切摄像头 false=切热像 */
+typedef bool (*ws_view_fn_t)(bool camera);
+static ws_view_fn_t s_view_fn = NULL;
+
 void ws_server_set_cmd_handler(ws_cmd_fn_t fn) { s_cmd_fn = fn; }
 void ws_server_on_config_changed(ws_cfg_fn_t fn) { s_cfg_changed_fn = fn; }
 void ws_server_set_voice_handler(ws_voice_fn_t fn) { s_voice_fn = fn; }
+void ws_server_set_view_handler(ws_view_fn_t fn) { s_view_fn = fn; }
 
 /* ------------------------------------------------------------------ */
 /* 极简 JSON 取值（不做完整解析，只找 key 后的值）                       */
@@ -232,6 +237,22 @@ static void handle_text(const char *js)
         return;   /* 只有 {"auth":..} 的连接帧，忽略 */
     }
 
+    if (strcmp(cmd, "view") == 0) {
+        /* 切换屏幕显示源：{"cmd":"view","src":"camera"} 或 "thermal" */
+        char src[16] = {0};
+        (void)json_str(js, "src", src, sizeof(src));
+        const bool want_cam = (src[0] == 'c' || src[0] == 'C');
+        ws_view_fn_t fn = s_view_fn;
+        if (fn != NULL && fn(want_cam)) {
+            send_text(want_cam
+                          ? "{\"ok\":true,\"msg\":\"display -> camera\"}"
+                          : "{\"ok\":true,\"msg\":\"display -> thermal\"}");
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"camera not available\"}");
+        }
+        return;
+    }
+
     if (strcmp(cmd, "voice") == 0) {
         /* 触发一次"听一句 → 云端 ASR → 命令词"；由 main.cpp 注入的回调执行 */
         if (s_voice_fn != NULL && s_voice_fn()) {
@@ -254,6 +275,23 @@ static void handle_text(const char *js)
             }
         } else {
             send_text("{\"ok\":false,\"msg\":\"missing key\"}");
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "unlock") == 0) {
+        /*
+         * 解除报警锁定（§3.5：锁定须显式复位才能清除）。
+         * 这是 NVS lock 生效后必须提供的出口——否则一旦触发 CUT，
+         * 重启仍锁定，设备会永久停在 CUTOFF（实测踩到过）。
+         */
+        if (app_config_set_locked(0)) {
+            if (s_cfg_changed_fn) {
+                s_cfg_changed_fn();
+            }
+            send_text("{\"ok\":true,\"msg\":\"lock cleared, reboot or reset to resume\"}");
+        } else {
+            send_text("{\"ok\":false,\"msg\":\"clear failed\"}");
         }
         return;
     }
